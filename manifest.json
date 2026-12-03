@@ -1,0 +1,29 @@
+{
+  "id": "com.ncsender.autofit",
+  "name": "AutoFit",
+  "version": "0.1.0",
+  "minAppVersion": "2.0.88",
+  "author": "ncSender",
+  "description": "Fill your material with as many copies of a part as fit, and work around knots and other bad areas",
+  "entry": "index.js",
+  "configUi": "config.html",
+  "icon": "logo.png",
+  "category": "gcode-generator",
+  "repository": "https://github.com/siganberg/ncsender-plugin-autofit",
+  "platforms": {
+    "v2": "2.0.88",
+    "pro-v2": "2.0.149"
+  },
+  "events": [],
+  "permissions": [
+    "gcode.modify"
+  ],
+  "toolMenu": [
+    {
+      "id": "open-config",
+      "label": "AutoFit",
+      "icon": "logo.png",
+      "clientOnly": true
+    }
+  ]
+}

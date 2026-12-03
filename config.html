@@ -1,0 +1,1476 @@
+<style>
+  .plugin-dialog-header { display: none !important; }
+  .plugin-dialog-content { padding: 0 !important; }
+  .plugin-dialog-container { max-height: 94vh !important; }
+  #af-root {
+    --af-line: color-mix(in srgb, var(--color-text-secondary) 28%, transparent);
+    --af-wood: color-mix(in srgb, #c39a63 36%, var(--color-surface));
+    --af-grain: color-mix(in srgb, #a0743e 42%, var(--color-surface));
+    --af-knot: #2b1a0f; --af-ring: #c98b4a;
+    --af-part: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
+    --af-spin: #2f8bea;
+    width: min(1500px, 96vw); height: min(1060px, 92vh);
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--color-surface); color: var(--color-text-primary); font-size: 15px; line-height: 1.4;
+  }
+  #af-root *:not(nc-step-control *, nc-jog-control *) { box-sizing: border-box; min-width: 0; }
+  #af-root h2, #af-root p { margin: 0; }
+  #af-root button:not(nc-step-control *, nc-jog-control *) {
+    -webkit-appearance: none; appearance: none; font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+    background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--af-line);
+    border-radius: 10px; min-height: 44px; padding: 9px 18px; touch-action: manipulation; opacity: 1;
+  }
+  #af-root button:not(nc-step-control *, nc-jog-control *):hover { border-color: var(--color-text-secondary); opacity: 1; }
+  #af-root button:not(nc-step-control *, nc-jog-control *):disabled { opacity: 0.45; cursor: default; }
+  #af-root button:focus-visible, #af-root input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+  #af-root .af-head, #af-root .af-foot {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 12px 20px;
+  }
+  #af-root .af-head { border-bottom: 1px solid var(--af-line); }
+  #af-root .af-foot { border-top: 1px solid var(--af-line); }
+  #af-root h2 { font-size: 18px; font-weight: 700; }
+  #af-root .af-head p { color: var(--color-text-secondary); font-size: 14px; overflow-wrap: anywhere; }
+  #af-root .af-head > div:first-child { flex: 1 1 260px; }
+  #af-root .af-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 600; }
+  #af-root .af-num {
+    display: flex; align-items: center; width: 128px; padding: 0 10px; margin: 0; color: var(--color-text-secondary);
+    border: 1px solid var(--af-line); border-radius: 8px; font-weight: 400; font-size: 15px;
+  }
+  #af-root .af-short { width: 92px; }
+  #af-root .af-dim {
+    position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; width: 92px; margin: 0; padding: 0 8px 0 2px;
+    background: var(--color-surface); border: 1px solid var(--af-line); border-radius: 8px; color: var(--color-text-secondary); font-size: 14px; font-weight: 400;
+  }
+  #af-root .af-dim:focus-within { border-color: var(--color-accent); z-index: 2; }
+  #af-root .af-dim input {
+    width: 100%; border: 0; outline: 0 !important; background: none; padding: 7px 4px; text-align: right; font-family: inherit; font-size: 16px; font-weight: 600;
+    color: var(--color-text-primary); appearance: textfield; -moz-appearance: textfield;
+  }
+  #af-root .af-dim input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  #af-root .af-kinds { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--color-surface-muted); border: 1px solid var(--af-line); }
+  #af-root .af-kinds button { display: grid; place-items: center; width: 42px; min-height: 36px; padding: 0; border: 0; border-radius: 7px; background: none; }
+  #af-root .af-kinds svg { width: 22px; height: 22px; fill: none; stroke: var(--color-text-secondary); stroke-width: 2; stroke-linejoin: round; }
+  #af-root .af-kinds button[aria-pressed=true] { background: var(--color-accent); }
+  #af-root .af-kinds button[aria-pressed=true] svg { stroke: #fff; }
+  #af-root .af-gap { margin-left: 8px; }
+  #af-root .af-num input {
+    width: 100%; border: 0; background: none; padding: 10px 6px; font-size: 16px; font-family: inherit; text-align: right;
+    color: var(--color-text-primary); border-radius: 8px; appearance: textfield; -moz-appearance: textfield;
+  }
+  #af-root .af-num input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  #af-root .af-mid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  #af-root .af-left { display: flex; flex-direction: column; min-height: 0; }
+  #af-root .af-bed { flex: 1; min-height: 0; position: relative; background: var(--color-surface-muted); touch-action: none; }
+  #af-root .af-bed svg { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
+  #af-root .af-item { cursor: grab; }
+  #af-root .af-dragging .af-item { cursor: grabbing; }
+  /* Custom properties, because selectors do not reach inside <use> copies. */
+  #af-root .af-item { --af-f: var(--af-part); --af-s: var(--color-accent); --af-w: 2; --af-d: none; --af-i: 0.65; }
+  #af-root .af-sel { --af-s: var(--color-text-primary); --af-w: 3; }
+  #af-root .af-off { --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
+  #af-root .af-off text { display: none; }
+  #af-root .af-bad { --af-s: #d64545; }
+  #af-root svg text { font-family: inherit; fill: var(--color-text-primary); pointer-events: none; }
+  #af-root .af-bar {
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; min-height: 69px;
+    border-top: 1px solid var(--af-line);
+  }
+  #af-root .af-bar p { flex: 1 1 160px; color: var(--color-text-secondary); font-size: 14px; }
+  #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+  #af-root .af-side {
+    border-left: 1px solid var(--af-line); padding: 16px 20px; display: flex; flex-direction: column; gap: 14px;
+  }
+  #af-root .af-dro { display: grid; gap: 6px; }
+  #af-root .af-dro div {
+    display: grid; grid-template-columns: 44px 1fr; align-items: stretch; overflow: hidden;
+    border: 1px solid var(--color-border); border-radius: 8px; background: color-mix(in srgb, #000 16%, var(--color-surface));
+  }
+  #af-root .af-dro span {
+    display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--color-text-primary);
+    background: color-mix(in srgb, var(--color-text-primary) 10%, var(--color-surface)); border-right: 1px solid var(--color-border);
+  }
+  #af-root .af-dro b {
+    padding: 9px 14px; text-align: right; white-space: nowrap; color: var(--color-accent);
+    font: 600 20px/1 'JetBrains Mono', 'SF Mono', Menlo, monospace; font-variant-numeric: tabular-nums;
+  }
+  body.theme-light #af-root .af-dro div { background: var(--color-surface); }
+  #af-root nc-step-control, #af-root nc-jog-control { display: flex; justify-content: center; }
+  #af-root nc-jog-control .jog-a { display: none !important; }
+  #af-root .af-do { display: grid; gap: 10px; margin-top: 6px; }
+  #af-root .af-do button { padding: 9px 8px; }
+  #af-root #af-go { background: var(--color-accent); border-color: var(--color-accent); color: #fff; padding: 9px 28px; }
+  #af-root .af-end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+  #af-root .af-switch { display: flex; align-items: center; gap: 10px; border: 0; padding: 0; background: none; }
+  #af-root .af-switch i { position: relative; width: 40px; height: 22px; border-radius: 22px; border: 1px solid var(--color-text-secondary); }
+  #af-root .af-switch i::before { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--color-text-secondary); transition: transform 0.15s; }
+  #af-root .af-switch[aria-checked=true] i { background: var(--color-accent); border-color: var(--color-accent); }
+  #af-root .af-switch[aria-checked=true] i::before { background: #fff; transform: translateX(18px); }
+  #af-root .af-note { flex: 1; display: grid; place-content: center; gap: 8px; padding: 40px; text-align: center; }
+  #af-root .af-note p { color: var(--color-text-secondary); max-width: 46ch; }
+  @media (max-width: 700px) {
+    #af-root { height: auto; overflow-y: auto; }
+    #af-root .af-mid { display: block; flex: none; }
+    #af-root .af-bed { height: 320px; flex: none; }
+    #af-root .af-side { border-left: 0; border-top: 1px solid var(--af-line); }
+    #af-root .af-num { width: 112px; }
+  }
+</style>
+
+<div id="af-root"><div class="af-note"><h2>AutoFit</h2><p>Reading the program</p></div></div>
+
+<script>
+(function () {
+  var FALLBACK_PORT = __SERVER_PORT__;
+  var savedConfig = __INITIAL_CONFIG__;
+
+  // ==== core start (pure: no DOM, no server; tests/core.test.cjs runs this block) ====
+  var AF = (function () {
+    var N = 64, TAU = Math.PI * 2, UX = [], UY = [];
+    for (var k0 = 0; k0 < N; k0++) { UX.push(Math.cos(k0 * TAU / N)); UY.push(Math.sin(k0 * TAU / N)); }
+    // Space kept between a cut and a bad area. The bit's own width is in the part's
+    // outline. The gap between parts and the margin along the edges are the operator's.
+    var CLEAR = 3, MAX_PARTS = 500;
+
+    // ---------------------------------------------------------------- program
+
+    function splitLine(line) {
+      var notes = [];
+      var code = line.replace(/\([^)]*\)?/g, function (m) { notes.push(m); return ' '; });
+      var semi = code.indexOf(';');
+      if (semi >= 0) { notes.push(code.slice(semi).trim()); code = code.slice(0, semi); }
+      return { code: code.trim().toUpperCase(), note: notes.join(' ') };
+    }
+
+    function words(code) {
+      var out = [], re = /([A-Z])\s*([+-]?(?:\d+\.?\d*|\.\d+))/g, m;
+      while ((m = re.exec(code))) out.push({ l: m[1], v: parseFloat(m[2]), t: m[1] + m[2] });
+      return out;
+    }
+
+    function isMotion(g) { return g === 0 || g === 1 || g === 2 || g === 3 || g === 73 || (g >= 81 && g <= 89 && g % 1 === 0); }
+
+    /** Everything one line does to the modal state, and the words it carries. */
+    function readLine(line, st) {
+      var s = splitLine(line), ws = words(s.code), r = { note: s.note, code: s.code, words: ws, special: false, motionWord: false, m6: false, has: {} };
+      if (s.code.charAt(0) === '$' || s.code.charAt(0) === '%') { r.special = true; r.words = []; return r; }
+      ws.forEach(function (w) {
+        if (w.l === 'G') {
+          if (isMotion(w.v)) { st.motion = w.v; r.motionWord = true; }
+          else if (w.v === 80) st.motion = 0;
+          else if (w.v === 90) st.abs = true;
+          else if (w.v === 91) st.abs = false;
+          else if (w.v === 17 || w.v === 18 || w.v === 19) st.plane = w.v;
+          else if (w.v === 53 || w.v === 28 || w.v === 30 || w.v === 4) r.special = true;
+        } else if (w.l === 'M' && w.v === 6) r.m6 = true;
+        else if (w.l === 'T') st.tool = w.v;
+        else if (w.l === 'F') st.f = w.t;
+        else r.has[w.l] = w.v;
+      });
+      r.xy = !r.special && (r.has.X !== undefined || r.has.Y !== undefined);
+      r.arc = !r.special && (r.has.I !== undefined || r.has.J !== undefined || r.has.K !== undefined || r.has.R !== undefined);
+      r.moves = r.xy || (!r.special && r.has.Z !== undefined) || (!r.special && st.motion >= 2 && st.motion <= 3 && r.arc);
+      r.feed = r.moves && st.motion !== 0;
+      return r;
+    }
+
+    function copyState(s) { return { motion: s.motion, abs: s.abs, plane: s.plane, tool: s.tool, f: s.f }; }
+
+    function arcPoints(a, b, has, cw) {
+      var cx, cy;
+      if (has.R !== undefined && has.I === undefined && has.J === undefined) {
+        var dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy), r0 = Math.abs(has.R);
+        if (c < 1e-9) return [b];
+        var h = Math.sqrt(Math.max(0, r0 * r0 - c * c / 4)), side = (cw !== (has.R < 0)) ? -1 : 1;
+        cx = (a.x + b.x) / 2 - side * h * dy / c; cy = (a.y + b.y) / 2 + side * h * dx / c;
+      } else { cx = a.x + (has.I || 0); cy = a.y + (has.J || 0); }
+      var r = Math.hypot(a.x - cx, a.y - cy), t0 = Math.atan2(a.y - cy, a.x - cx), sw = Math.atan2(b.y - cy, b.x - cx) - t0;
+      if (cw) { if (sw >= -1e-9) sw -= TAU; } else if (sw <= 1e-9) sw += TAU;
+      var n = Math.max(2, Math.ceil(Math.abs(sw) / (TAU / 90))), out = [];
+      for (var i = 1; i < n; i++) out.push({ x: cx + r * Math.cos(t0 + sw * i / n), y: cy + r * Math.sin(t0 + sw * i / n) });
+      out.push(b);
+      return out;
+    }
+
+    /**
+     * Reads a one-part program: what it cuts (its outline, bit included) and
+     * which lines have to be repeated for every copy.
+     * diameterOf(tool, commentDiameterMm) gives a bit's diameter in mm, or null.
+     */
+    function readProgram(text, diameterOf, firstTool) {
+      var lines = text.split(/\r?\n/), inches = false, seenUnits = 0, i;
+      var fail = function (msg) { return { error: msg }; };
+      var wcs = {}, commentDia = {};
+      for (i = 0; i < lines.length; i++) {
+        var d = lines[i].match(/\bT(\d+)\s+D\s*=\s*([\d.]+)/i);
+        if (d) commentDia[d[1]] = parseFloat(d[2]);
+        var c = splitLine(lines[i]).code;
+        if (c.charAt(0) === '$') continue;
+        if (/[#\[]/.test(c) || /M9[78](\D|$)/.test(c) || /G65(\D|$)/.test(c)) return fail('This program uses macros or variables, so it can\'t be copied safely.');
+        var bad = null;
+        words(c).forEach(function (w) {
+          if (w.l === 'A' || w.l === 'B' || w.l === 'C') bad = 'This is a rotary program. AutoFit only works with flat parts.';
+          if (w.l !== 'G') return;
+          if (w.v === 20) { inches = true; seenUnits |= 1; }
+          if (w.v === 21) seenUnits |= 2;
+          if (w.v >= 54 && w.v < 60) wcs[w.v] = 1;
+          if (w.v === 10 || w.v === 92 || w.v === 52 || (w.v >= 38 && w.v < 39)) bad = 'This program changes the work zero or probes, so it can\'t be copied safely.';
+        });
+        if (bad) return fail(bad);
+      }
+      if (seenUnits === 3) return fail('This program mixes inches and millimetres, so it can\'t be copied safely.');
+      if (Object.keys(wcs).length > 1) return fail('This program uses more than one workspace, so it can\'t be copied safely.');
+      var mm = inches ? 25.4 : 1;
+
+      var st = { motion: 0, abs: true, plane: 17, tool: firstTool || 0, f: null };
+      var x = 0, y = 0, z = null, segs = [], seg, topZ = -Infinity, lowZ = Infinity, canRotate = true, relativeStart = false;
+      var open = function (from) { seg = { from: from, to: lines.length - 1, a: -1, b: -1, feeds: [], tool: st.tool }; segs.push(seg); };
+      open(0);
+      for (i = 0; i < lines.length; i++) {
+        var before = copyState(st), r = readLine(lines[i], st);
+        if (r.m6) { seg.to = i - 1; open(i); }
+        if (r.special || !r.moves) continue;
+        var from = { x: x, y: y }, z0 = z;
+        if (r.has.X !== undefined) x = st.abs ? r.has.X : x + r.has.X;
+        if (r.has.Y !== undefined) y = st.abs ? r.has.Y : y + r.has.Y;
+        if (r.has.Z !== undefined) z = st.abs || z === null ? r.has.Z : z + r.has.Z;
+        if (z !== null) { topZ = Math.max(topZ, z); lowZ = Math.min(lowZ, z); }
+        if (seg.a < 0 && (r.xy || r.feed)) {
+          if (!st.abs) relativeStart = true;
+          seg.a = i; seg.start = before;
+        }
+        if (!r.feed) continue;
+        var to = { x: x, y: y }, pts = [to], reach = [];
+        if ((st.motion === 2 || st.motion === 3) && st.plane === 17) pts = arcPoints(from, to, r.has, st.motion === 2);
+        else if (st.motion === 2 || st.motion === 3) {
+          canRotate = false;
+          var rad = r.has.R !== undefined ? Math.abs(r.has.R) : Math.hypot(st.plane === 18 ? r.has.I || 0 : r.has.J || 0, r.has.K || 0);
+          [from, to].forEach(function (p) {
+            if (st.plane === 18) reach.push({ x: p.x - rad, y: p.y }, { x: p.x + rad, y: p.y });
+            else reach.push({ x: p.x, y: p.y - rad }, { x: p.x, y: p.y + rad });
+          });
+        }
+        if (st.motion > 3) from = to; // a drilling cycle arrives at rapid height
+        seg.feeds.push({
+          line: i, from: from, pts: pts, reach: reach, xy: r.xy, end: copyState(st), hi: z,
+          lo: st.motion > 3 ? -Infinity : z === null ? null : z0 === null ? z : Math.min(z0, z)
+        });
+      }
+      if (relativeStart) return fail('This program starts with relative moves, so it can\'t be copied safely.');
+
+      // Fusion's free licence writes travel as feed moves. Those are not cuts: above
+      // the zero of a program that cuts well below it, or at the very top height.
+      var air = function (m) { return topZ > lowZ && (m.lo === null || (lowZ < -1 / mm && m.lo > 0) || (topZ > 0 && m.lo >= topZ - 1e-6)); };
+      var strokes = [], cutZ = -Infinity;
+      segs.forEach(function (s) {
+        var pen = null;
+        s.pts = [];
+        s.feeds.forEach(function (m) {
+          if (air(m)) { pen = null; return; }
+          s.b = m.line; s.end = m.end;
+          s.pts.push(m.from); Array.prototype.push.apply(s.pts, m.pts); Array.prototype.push.apply(s.pts, m.reach);
+          if (!pen || pen.x !== m.from.x || pen.y !== m.from.y) strokes.push([m.from]);
+          Array.prototype.push.apply(strokes[strokes.length - 1], m.pts);
+          pen = m.pts[m.pts.length - 1];
+          if (m.xy && m.hi !== null) cutZ = Math.max(cutZ, m.hi);
+        });
+        s.feeds = null;
+      });
+
+      // Outline: how far the cut reaches in each of N directions.
+      var h = [], k, cuts = 0, bits = [], guessed = false, all = [];
+      for (k = 0; k < N; k++) h.push(-Infinity);
+      segs.forEach(function (s) {
+        if (s.b < 0) { s.a = -1; return; }
+        cuts++;
+        var fromComment = commentDia[s.tool] ? commentDia[s.tool] * mm : null;
+        var dia = diameterOf(s.tool, fromComment);
+        if (!(dia > 0)) { dia = 6.35; guessed = true; }
+        if (bits.indexOf(dia) < 0) bits.push(dia);
+        for (k = 0; k < N; k++) {
+          var m = -Infinity;
+          for (var p = 0; p < s.pts.length; p++) { var v = s.pts[p].x * UX[k] + s.pts[p].y * UY[k]; if (v > m) m = v; }
+          h[k] = Math.max(h[k], m * mm + dia / 2);
+        }
+        s.pts = null;
+      });
+      if (!cuts) return fail('This program has no cutting moves.');
+      var cx = (h[0] - h[N / 2]) / 2, cy = (h[N / 4] - h[3 * N / 4]) / 2;
+      for (k = 0; k < N; k++) h[k] -= cx * UX[k] + cy * UY[k];
+      strokes.forEach(function (s) { all.push(s.map(function (p) { return { x: p.x * mm - cx, y: p.y * mm - cy }; })); });
+      return {
+        lines: lines, segs: segs, inches: inches, h: h, cx: cx, cy: cy, w: 2 * h[0], d: 2 * h[N / 4],
+        bits: bits, guessed: guessed, canRotate: canRotate, strokes: all,
+        clearZ: topZ > cutZ && topZ > -Infinity ? topZ : null
+      };
+    }
+
+    // ---------------------------------------------------------------- packing
+
+    function Shape(h, gap, edge) {
+      this.gap = gap;
+      this.edge = edge === undefined ? 3 : edge;
+      this.far = Math.max.apply(null, h);
+      this.h = [0, 1, 2, 3].map(function (q) { return h.map(function (_, k) { return h[(k - q * N / 4 + N) % N]; }); });
+      this.pair = {};
+      this.round = h.every(function (v) { return Math.abs(v - h[0]) < Math.max(0.05, h[0] * 0.004); });
+    }
+    /** Reach of copy a towards copy b plus b's towards a, for a lying in direction k of b. */
+    Shape.prototype.sum = function (a, b) {
+      var key = a * 4 + b, s = this.pair[key];
+      if (!s) {
+        s = { v: [], max: 0, min: Infinity };
+        for (var k = 0; k < N; k++) {
+          var v = this.h[a][(k + N / 2) % N] + this.h[b][k];
+          s.v.push(v); s.max = Math.max(s.max, v); s.min = Math.min(s.min, v);
+        }
+        this.pair[key] = s;
+      }
+      return s;
+    };
+    /** Is a copy at distance (dx, dy) clear of another by the gap? */
+    Shape.prototype.apart = function (a, b, dx, dy) {
+      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim = s.min + this.gap - 1e-6;
+      if (d2 < lim * lim) return false;
+      lim = (s.max + this.gap) * 1.002;
+      if (d2 >= lim * lim) return true;
+      for (var k = 0; k < N; k++) if (dx * UX[k] + dy * UY[k] - s.v[k] >= this.gap - 1e-6) return true;
+      return false;
+    };
+    /** Smallest distance along c, with the other copy already o along m, that is clear. */
+    Shape.prototype.reach = function (a, b, o, mx, my, cx, cy) {
+      if (this.apart(a, b, o * mx, o * my)) return 0;
+      var s = this.sum(a, b), best = Infinity;
+      for (var k = 0; k < N; k++) {
+        var c = cx * UX[k] + cy * UY[k];
+        if (c > 1e-6) best = Math.min(best, (s.v[k] + this.gap - o * (mx * UX[k] + my * UY[k])) / c);
+      }
+      return Math.max(0, best);
+    };
+
+    // ---- Material: where it is, in work coordinates. pts is null for a rectangle. ----
+
+    function rect(X, Y) { return { x0: 0, y0: 0, x1: X, y1: Y, pts: null, convex: true, area: X * Y }; }
+
+    function polygon(pts) {
+      var a = 0, n = pts.length, i, r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, convex: true };
+      for (i = 0; i < n; i++) {
+        var p = pts[i], q = pts[(i + 1) % n];
+        a += (p.x * q.y - q.x * p.y) / 2;
+        r.x0 = Math.min(r.x0, p.x); r.x1 = Math.max(r.x1, p.x); r.y0 = Math.min(r.y0, p.y); r.y1 = Math.max(r.y1, p.y);
+      }
+      r.pts = a < 0 ? pts.slice().reverse() : pts.slice();
+      r.area = Math.abs(a); r.reflex = [];
+      for (i = 0; i < n; i++) {
+        var u = r.pts[(i + n - 1) % n], v = r.pts[i], w = r.pts[(i + 1) % n];
+        if ((v.x - u.x) * (w.y - v.y) - (v.y - u.y) * (w.x - v.x) < -1e-9) { r.convex = false; r.reflex.push(v); }
+      }
+      return r;
+    }
+
+    /** Round material, zeroed at its centre. Its sides lie just inside the true circle. */
+    function circle(d) {
+      var pts = [], n = 96;
+      for (var i = 0; i < n; i++) pts.push({ x: d / 2 * Math.cos(i * TAU / n), y: d / 2 * Math.sin(i * TAU / n) });
+      return polygon(pts);
+    }
+
+    function selfCrossing(pts) {
+      var n = pts.length, side = function (a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); };
+      for (var i = 0; i < n; i++) for (var j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        var a = pts[i], b = pts[i + 1], c = pts[j], d = pts[(j + 1) % n];
+        if (side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0) return true;
+      }
+      return false;
+    }
+
+    // Square-sided material: every side runs along X or Y. (Slanted sides are not
+    // offered yet; everything that places parts already handles them.)
+
+    function homeOf(pts) {
+      var h = 0;
+      pts.forEach(function (p, k) { if (Math.hypot(p.x, p.y) < Math.hypot(pts[h].x, pts[h].y) - 1e-6) h = k; });
+      return h;
+    }
+    function square(pts) {
+      return pts.length > 3 && pts.every(function (a, i) { var b = pts[(i + 1) % pts.length]; return Math.abs(a.x - b.x) < 1e-6 || Math.abs(a.y - b.y) < 1e-6; });
+    }
+    /** Drops corners that no longer turn, which is how a step pulled flat disappears. */
+    function tidy(pts) {
+      for (var i = 0; i < pts.length && pts.length > 3;) {
+        var n = pts.length, a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n];
+        if (Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) < 1e-6) { pts = pts.filter(function (_, k) { return k !== i; }); i = 0; } else i++;
+      }
+      return pts;
+    }
+    /** Moves corner k to p with its two sides. The sides at X0 Y0 stay where they are. */
+    function dragCorner(pts, k, p) {
+      var n = pts.length, h = homeOf(pts), a = pts[k], out = pts.map(function (q) { return { x: q.x, y: q.y }; }), x = p.x, y = p.y;
+      var ends = [(k + n - 1) % n, (k + 1) % n], flat = ends.map(function (e) { return Math.abs(pts[e].y - a.y) < 1e-6; });
+      ends.forEach(function (e, i) { if (e === h) { if (flat[i]) y = a.y; else x = a.x; } });
+      ends.forEach(function (e, i) { if (flat[i]) out[e].y = y; else out[e].x = x; });
+      out[k] = { x: x, y: y };
+      return out;
+    }
+    /** Cuts a step into side i with its new corner at p. The end away from X0 Y0 moves. */
+    function addStep(pts, i, p) {
+      var n = pts.length, j = (i + 1) % n, a = pts[i], b = pts[j], upright = Math.abs(a.x - b.x) < 1e-6;
+      var bFar = Math.hypot(b.x, b.y) >= Math.hypot(a.x, a.y), far = bFar ? j : i;
+      var lo = upright ? Math.min(a.y, b.y) : Math.min(a.x, b.x), hi = upright ? Math.max(a.y, b.y) : Math.max(a.x, b.x);
+      var t = Math.min(hi - 1, Math.max(lo + 1, upright ? p.y : p.x));
+      var on = upright ? { x: a.x, y: t } : { x: t, y: a.y }, inner = upright ? { x: p.x, y: t } : { x: t, y: p.y };
+      var out = [];
+      pts.forEach(function (q, k) {
+        out.push(k === far ? (upright ? { x: p.x, y: q.y } : { x: q.x, y: p.y }) : { x: q.x, y: q.y });
+        if (k === i) out.push.apply(out, bFar ? [on, inner] : [inner, on]);
+      });
+      return out;
+    }
+
+    /**
+     * Gives side i a new length. Square corners stay square: the next side moves along
+     * with the corner. Of the two ends, the one away from X0 Y0 moves.
+     */
+    function setSide(pts, i, length) {
+      var n = pts.length, a = pts[i], b = pts[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (l < 1e-6) return pts;
+      var ux = (b.x - a.x) / l, uy = (b.y - a.y) / l;
+      var moving = function (from, dir) {
+        var set = [from];
+        while (set.length < n - 1) {
+          var p = pts[from], next = (from + dir + n) % n, q = pts[next], m = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+          if (Math.abs((q.x - p.x) * ux + (q.y - p.y) * uy) / m > 0.01) break;
+          set.push(next); from = next;
+        }
+        return set;
+      };
+      var home = homeOf(pts), set = moving((i + 1) % n, 1), by = length - l;
+      if (set.indexOf(home) >= 0) { var back = moving(i, -1); if (back.indexOf(home) < 0) { set = back; by = -by; } }
+      return pts.map(function (p, k) { return set.indexOf(k) < 0 ? p : { x: p.x + ux * by, y: p.y + uy * by }; });
+    }
+
+    /** The sides of a polygon, with how far the part reaches out over each of them. */
+    function sidesFor(R, shape) {
+      if (R.sidesOf === shape) return R.sides;
+      var outs = shape.h.map(outline);
+      R.sidesOf = shape;
+      R.sides = R.pts.map(function (a, i) {
+        var b = R.pts[(i + 1) % R.pts.length], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
+        return { a: a, b: b, nx: nx, ny: ny, out: outs.map(function (o) { return Math.max.apply(null, o.map(function (v) { return -(v.x * nx + v.y * ny); })); }) };
+      });
+      return R.sides;
+    }
+
+    function inside(R, x, y) {
+      var c = false, P = R.pts;
+      for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
+        if ((P[i].y > y) !== (P[j].y > y) && x < (P[j].x - P[i].x) * (y - P[i].y) / (P[j].y - P[i].y) + P[i].x) c = !c;
+      }
+      return c;
+    }
+
+    function Board(shape, X, Y, bad, keep) {
+      this.R = typeof X === 'object' ? X : rect(X, Y);
+      this.s = shape; this.bad = bad; this.list = []; this.cells = {};
+      this.size = (2 * shape.far + shape.gap) * 1.01;
+      (keep || []).forEach(this.add, this);
+    }
+    Board.prototype.add = function (p) {
+      this.list.push(p);
+      var key = Math.floor(p.x / this.size) + ',' + Math.floor(p.y / this.size);
+      (this.cells[key] = this.cells[key] || []).push(p);
+    };
+    Board.prototype.limits = function (q) {
+      var h = this.s.h[q], e = this.s.edge;
+      return { x0: this.R.x0 + e + h[N / 2], x1: this.R.x1 - e - h[0], y0: this.R.y0 + e + h[3 * N / 4], y1: this.R.y1 - e - h[N / 4] };
+    };
+    Board.prototype.onMaterial = function (x, y, q) {
+      if (!this.R.pts) return true;
+      var S = sidesFor(this.R, this.s), m = this.s.edge, h = this.s.h[q];
+      for (var i = 0; i < S.length; i++) {
+        var d = S[i];
+        if ((x - d.a.x) * d.nx + (y - d.a.y) * d.ny - d.out[q] >= m - 1e-6) continue;
+        if (this.R.convex) return false;
+        // Past the end of this side, round an inner corner, it may still be clear.
+        for (var k = 0, ok = false; k < N && !ok; k++) ok = Math.min(d.a.x * UX[k] + d.a.y * UY[k], d.b.x * UX[k] + d.b.y * UY[k]) - x * UX[k] - y * UY[k] - h[k] >= m - 1e-6;
+        if (!ok) return false;
+      }
+      return this.R.convex || inside(this.R, x, y);
+    };
+    Board.prototype.free = function (x, y, q, self) {
+      var l = this.limits(q), e = 1e-6, i, k;
+      if (x < l.x0 - e || x > l.x1 + e || y < l.y0 - e || y > l.y1 + e) return false;
+      if (!this.onMaterial(x, y, q)) return false;
+      for (i = 0; i < this.bad.length; i++) {
+        var b = this.bad[i], dx = b.x - x, dy = b.y - y, ok = false;
+        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR;
+        if (!ok) return false;
+      }
+      var gx = Math.floor(x / this.size), gy = Math.floor(y / this.size);
+      for (var ax = gx - 1; ax <= gx + 1; ax++) for (var ay = gy - 1; ay <= gy + 1; ay++) {
+        var cell = this.cells[ax + ',' + ay];
+        if (cell) for (i = 0; i < cell.length; i++) {
+          var p = cell[i];
+          if (p !== self && !this.s.apart(q, p.q, x - p.x, y - p.y)) return false;
+        }
+      }
+      return true;
+    };
+    Board.prototype.move = function (p, x, y) {
+      var cell = this.cells[Math.floor(p.x / this.size) + ',' + Math.floor(p.y / this.size)], key = Math.floor(x / this.size) + ',' + Math.floor(y / this.size);
+      cell.splice(cell.indexOf(p), 1);
+      p.x = x; p.y = y;
+      (this.cells[key] = this.cells[key] || []).push(p);
+    };
+    /** How far the parts reach along X and Y, as shares of the material. */
+    Board.prototype.reachXY = function () {
+      var R = this.R, h = this.s.h, x = R.x0, y = R.y0;
+      this.list.forEach(function (p) { x = Math.max(x, p.x + h[p.q][0]); y = Math.max(y, p.y + h[p.q][N / 4]); });
+      return [(x - R.x0) / (R.x1 - R.x0), (y - R.y0) / (R.y1 - R.y0)];
+    };
+    /** Lower is better: the leftover in one strip, then the parts close together at its other end. */
+    Board.prototype.waste = function () {
+      if (this.wasteOf !== this.list.length) {
+        var R = this.R, r = this.reachXY(), x = r[0] <= r[1], n = this.list.length || 1, mean = 0;
+        this.list.forEach(function (p) { mean += (x ? (p.x - R.x0) / (R.x1 - R.x0) : (p.y - R.y0) / (R.y1 - R.y0)) / n; });
+        this.wasteOf = this.list.length; this.wasteIs = Math.min(r[0], r[1]) + 0.2 * mean;
+      }
+      return this.wasteIs;
+    };
+    /** Slides every part that may move towards the X0 Y0 end, so the gaps between them close up. */
+    Board.prototype.gather = function () {
+      var b = this, r = b.reachXY(), x = r[0] <= r[1], a = x ? 'x' : 'y';
+      var slide = function (p, dx, dy) {
+        [16, 4, 1, 0.25].forEach(function (st) { while (b.free(p.x + dx * st, p.y + dy * st, p.q, p)) b.move(p, p.x + dx * st, p.y + dy * st); });
+      };
+      for (var round = 0; round < 3; round++) {
+        b.list.slice().sort(function (p, q) { return p[a] - q[a]; }).forEach(function (p) {
+          if (p.fixed) return;
+          if (x) { slide(p, -1, 0); slide(p, 0, -1); } else { slide(p, 0, -1); slide(p, -1, 0); }
+        });
+      }
+      b.wasteOf = -1;
+    };
+    Board.prototype.put = function (x, y, q) { this.add({ x: x, y: y, q: q, fixed: false, skip: false }); };
+
+    function steps(lo, hi, st) { var o = []; for (var v = lo; v < hi - 1e-9; v += st) o.push(v); if (hi >= lo - 1e-6) o.push(Math.max(lo, hi)); return o; }
+
+    /** Parallel rows, every second one shifted by `shift` and turned to q2. */
+    function rows(b, q1, q2, alongX, shift) {
+      var s = b.s, mx = alongX ? 1 : 0, my = 1 - mx, cx = my, cy = mx;
+      var L = [q1, q2].map(function (q) { var l = b.limits(q); return alongX ? { a: l.x0, b: l.x1, c: l.y0, d: l.y1 } : { a: l.y0, b: l.y1, c: l.x0, d: l.x1 }; });
+      var len = L[0].b - L[0].a, len2 = L[1].b - L[1].a;
+      if (len < -1e-6 || len2 < -1e-6 || L[0].d < L[0].c - 1e-6) return;
+      var pitch = s.reach(q1, q1, 0, 0, 0, mx, my), n0 = Math.floor(len / pitch + 1e-6) + 1;
+      var off = shift === 'end' ? len2 - (Math.floor(len2 / pitch + 1e-6)) * pitch : shift * pitch;
+      var n1 = Math.floor((len2 - off) / pitch + 1e-6) + 1;
+      if (n1 < 1) return;
+      var up = 0, down = 0, base = L[1].a - L[0].a + off;
+      for (var j = -(n0 - 1); j <= n1 - 1; j++) {
+        up = Math.max(up, s.reach(q2, q1, base + j * pitch, mx, my, cx, cy));
+        down = Math.max(down, s.reach(q1, q2, -(base + j * pitch), mx, my, cx, cy));
+      }
+      var two = s.reach(q1, q1, 0, mx, my, cx, cy);
+      if (up + down < two) up = two - down;
+      if (up + down < 1) return;
+      var c = L[0].c, fine = Math.max(0.5, pitch / 60);
+      for (var row = 0; b.list.length < MAX_PARTS; row++) {
+        var odd = row % 2, l = L[odd], q = odd ? q2 : q1;
+        if (c > Math.max(L[0].d, L[1].d) + 1e-6) break;
+        if (c > l.d + 1e-6) { c += odd ? down : up; continue; }
+        for (var u = l.a + (odd ? off : 0); u <= l.b + 1e-6 && b.list.length < MAX_PARTS;) {
+          var px = alongX ? u : c, py = alongX ? c : u;
+          if (b.free(px, py, q)) { b.put(px, py, q); u += pitch; } else u += fine;
+        }
+        c += odd ? down : up;
+      }
+    }
+
+    /** A regular pattern laid over the middle of material that has no straight edge to start from. */
+    function lattice(b, q, alongX, shift, pu, pc) {
+      var s = b.s, mx = alongX ? 1 : 0, my = 1 - mx, pitch = s.reach(q, q, 0, 0, 0, mx, my), d = s.reach(q, q, 0, mx, my, my, mx) / 2, j;
+      for (j = -2; j <= 2; j++) d = Math.max(d, s.reach(q, q, (shift + j) * pitch, mx, my, my, mx), s.reach(q, q, -(shift + j) * pitch, mx, my, my, mx));
+      if (!(d > 0.5) || !(pitch > 0.5)) return;
+      var R = b.R, cu = alongX ? (R.x0 + R.x1) / 2 : (R.y0 + R.y1) / 2, cc = alongX ? (R.y0 + R.y1) / 2 : (R.x0 + R.x1) / 2;
+      var size = Math.max(R.x1 - R.x0, R.y1 - R.y0), n = Math.ceil(size / 2 / pitch) + 1, m = Math.ceil(size / 2 / d) + 1;
+      for (j = -m; j <= m; j++) for (var i = -n; i <= n; i++) {
+        if (b.list.length >= MAX_PARTS) return;
+        var u = cu + (i + pu + (j % 2 ? shift : 0)) * pitch, c = cc + (j + pc) * d, x = alongX ? u : c, y = alongX ? c : u;
+        if (b.free(x, y, q)) b.put(x, y, q);
+      }
+    }
+
+    /** Scan the whole board and drop a part wherever one still fits. */
+    function sweep(b, qs, alongX, budget) {
+      var st = Math.max(1, Math.sqrt((b.R.x1 - b.R.x0) * (b.R.y1 - b.R.y0) / budget));
+      qs.forEach(function (q) {
+        var l = b.limits(q), xs = steps(l.x0, l.x1, st), ys = steps(l.y0, l.y1, st), A = alongX ? xs : ys, B = alongX ? ys : xs;
+        for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) {
+          if (b.list.length >= MAX_PARTS) return;
+          var x = alongX ? A[i] : B[j], y = alongX ? B[j] : A[i];
+          if (b.free(x, y, q)) b.put(x, y, q);
+        }
+      });
+    }
+
+    // ---- Nesting: parts of mixed rotation laid against each other ----
+
+    /** Corners of the area where a part's centre may not go, given its reach per direction. */
+    function keepOut(x, y, c) {
+      var pts = outline(c), out = [];
+      pts.forEach(function (p) {
+        var q = { x: x + p.x, y: y + p.y }, l = out[out.length - 1];
+        if (!l || Math.abs(l.x - q.x) + Math.abs(l.y - q.y) > 0.02) out.push(q);
+      });
+      out.x0 = Math.min.apply(null, out.map(function (p) { return p.x; })); out.x1 = Math.max.apply(null, out.map(function (p) { return p.x; }));
+      out.y0 = Math.min.apply(null, out.map(function (p) { return p.y; })); out.y1 = Math.max.apply(null, out.map(function (p) { return p.y; }));
+      return out;
+    }
+
+    function crossings(P, Q, add) {
+      if (P.x0 > Q.x1 || Q.x0 > P.x1 || P.y0 > Q.y1 || Q.y0 > P.y1) return;
+      for (var i = 0; i < P.length; i++) {
+        var a = P[i], b = P[(i + 1) % P.length], rx = b.x - a.x, ry = b.y - a.y;
+        if (Math.max(a.x, b.x) < Q.x0 || Math.min(a.x, b.x) > Q.x1 || Math.max(a.y, b.y) < Q.y0 || Math.min(a.y, b.y) > Q.y1) continue;
+        for (var j = 0; j < Q.length; j++) {
+          var c = Q[j], d = Q[(j + 1) % Q.length], sx = d.x - c.x, sy = d.y - c.y, den = rx * sy - ry * sx;
+          if (Math.abs(den) < 1e-9) continue;
+          var t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den, u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den;
+          if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) add(a.x + t * rx, a.y + t * ry);
+        }
+      }
+    }
+
+    /**
+     * Fills a board one part at a time. A tight layout always has parts touching
+     * two things at once, so only those spots are tried: where the keep-out areas
+     * of two parts cross, or where one meets the edge of the board.
+     */
+    function nest(b, qs, way, rnd) {
+      var s = b.s, spots = {}, areas = {}, lim = {};
+      qs.forEach(function (q) {
+        var l = lim[q] = b.limits(q);
+        areas[q] = [];
+        spots[q] = [[l.x0, l.y0], [l.x1, l.y0], [l.x0, l.y1], [l.x1, l.y1]];
+        if (!b.R.pts) return;
+        // Where a part's centre is when the part just touches each side.
+        var long = 2 * s.far + s.edge, put = function (x, y) { spots[q].push([x, y]); };
+        sidesFor(b.R, s).forEach(function (d) {
+          var o = d.out[q] + s.edge, e = b.R.convex ? 0 : long, tx = d.ny, ty = -d.nx;
+          var A = { x: d.a.x + d.nx * o - tx * e, y: d.a.y + d.ny * o - ty * e }, B = { x: d.b.x + d.nx * o + tx * e, y: d.b.y + d.ny * o + ty * e };
+          var L = [A, B];
+          L.x0 = Math.min(A.x, B.x) - 1e-6; L.x1 = Math.max(A.x, B.x) + 1e-6; L.y0 = Math.min(A.y, B.y) - 1e-6; L.y1 = Math.max(A.y, B.y) + 1e-6;
+          areas[q].forEach(function (M) { crossings(L, M, put); });
+          areas[q].push(L);
+        });
+      });
+      var block = function (x, y, reach) {
+        qs.forEach(function (q) {
+          var l = lim[q], P = keepOut(x, y, reach(q)), add = function (px, py) {
+            if (px >= l.x0 - 1e-6 && px <= l.x1 + 1e-6 && py >= l.y0 - 1e-6 && py <= l.y1 + 1e-6) spots[q].push([px, py]);
+          };
+          for (var i = 0; i < P.length; i++) {
+            var a = P[i], c = P[(i + 1) % P.length];
+            [l.x0, l.x1].forEach(function (v) { if ((a.x - v) * (c.x - v) <= 0 && a.x !== c.x) add(v, a.y + (c.y - a.y) * (v - a.x) / (c.x - a.x)); });
+            [l.y0, l.y1].forEach(function (v) { if ((a.y - v) * (c.y - v) <= 0 && a.y !== c.y) add(a.x + (c.x - a.x) * (v - a.y) / (c.y - a.y), v); });
+          }
+          areas[q].forEach(function (Q) { crossings(P, Q, add); });
+          areas[q].push(P);
+        });
+      };
+      var part = function (p) { block(p.x, p.y, function (q) { return s.sum(q, p.q).v.map(function (v) { return v + s.gap; }); }); };
+      var round = function (c, r) { block(c.x, c.y, function (q) { return s.h[q].map(function (_, k) { return r + s.h[q][(k + N / 2) % N]; }); }); };
+      b.bad.forEach(function (c) { round(c, c.r + CLEAR); });
+      (b.R.reflex || []).forEach(function (c) { round(c, s.edge); });
+      b.list.forEach(part);
+      while (b.list.length < MAX_PARTS) {
+        var best = null, low = Infinity;
+        qs.forEach(function (q) {
+          var h = s.h[q], like = 1 + way.mix * (rnd() - 0.5);
+          spots[q] = spots[q].filter(function (c) { return b.free(c[0], c[1], q); });
+          spots[q].forEach(function (c) {
+            var fx = way.sx > 0 ? c[0] + h[0] - b.R.x0 : b.R.x1 - c[0] + h[N / 2], fy = way.sy > 0 ? c[1] + h[N / 4] - b.R.y0 : b.R.y1 - c[1] + h[3 * N / 4];
+            var score = (way.wx * fx + way.wy * fy + way.wm * Math.max(fx, fy)) * like;
+            if (score < low) { low = score; best = [c[0], c[1], q]; }
+          });
+        });
+        if (!best) return;
+        b.put(best[0], best[1], best[2]);
+        part(b.list[b.list.length - 1]);
+      }
+    }
+
+    /** Keeps the parts the operator placed and fills the rest the best way found. */
+    function arrange(o) {
+      var shape = o.shape, R = o.region || rect(o.X, o.Y), qs = !o.canRotate || shape.round ? [0] : [0, 1], keep = new Board(shape, R, 0, o.bad);
+      (o.keep || []).forEach(function (p) { if (keep.free(p.x, p.y, p.q)) keep.add(p); });
+      var fresh = function () { return new Board(shape, R, 0, o.bad, keep.list); }, tries = [];
+      qs.forEach(function (q) {
+        [true, false].forEach(function (along) {
+          [0, 0.5, 'end', 0.25].forEach(function (shift) {
+            var b = fresh(); rows(b, q, q, along, shift); tries.push(b);
+            if (o.canRotate && !shape.round) { b = fresh(); rows(b, q, q + 2, along, shift); tries.push(b); }
+          });
+        });
+      });
+      if (R.pts) qs.forEach(function (q) {
+        [true, false].forEach(function (along) {
+          [0, 0.5].forEach(function (shift) {
+            [0, 0.5].forEach(function (pu) { [0, 0.33, 0.5].forEach(function (pc) { var b = fresh(); lattice(b, q, along, shift, pu, pc); tries.push(b); }); });
+          });
+        });
+      });
+      qs.forEach(function (q) { [true, false].forEach(function (along) { var b = fresh(); sweep(b, [q], along, 12000); tries.push(b); }); });
+      var rank = function (a, b) { return b.list.length - a.list.length || (Math.abs(a.waste() - b.waste()) > 0.002 ? a.waste() - b.waste() : a.n - b.n); };
+      tries.forEach(function (b, i) { b.n = i; });
+      tries.sort(rank);
+      var top = tries.slice(0, 4);
+      top.forEach(function (b) { sweep(b, qs, true, 12000); });
+      top.sort(rank);
+      var won = top[0];
+      // Few large parts: worth trying many mixed-rotation layouts for one more.
+      var all4 = !o.canRotate ? [0] : shape.round ? [0] : [0, 1, 2, 3], area = 0, ol = outline(shape.h[0]);
+      ol.forEach(function (p, i) { var n = ol[(i + 1) % ol.length]; area += (p.x * n.y - n.x * p.y) / 2; });
+      var most = Math.floor(R.area / area), seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
+      var until = Date.now() + (o.budget || 250);
+      var stale = 0;
+      for (var t = 0; t < 400 && most <= 80 && stale < 90 && Date.now() < until; t++) {
+        var b = fresh(), w = t % 3;
+        // Always from the X0 Y0 end first; the other ends only to find one more part.
+        nest(b, all4, { sx: t >= 24 && t & 4 ? -1 : 1, sy: t >= 12 && t & 8 ? -1 : 1, wx: w === 1 ? 0.15 : 1, wy: w === 0 ? 0.15 : 1, wm: t & 16 ? 2 : 0, mix: t < 12 ? 0 : 0.2 + 0.8 * rnd() }, rnd);
+        b.n = tries.length + t;
+        if (rank(b, won) < 0) { won = b; stale = 0; } else stale++;
+      }
+      if (won.list.length <= 120) {
+        var tight = fresh();
+        won.list.forEach(function (p) { if (keep.list.indexOf(p) < 0) tight.put(p.x, p.y, p.q); });
+        tight.gather(); sweep(tight, qs, true, 12000); tight.n = won.n;
+        if (rank(tight, won) < 0) won = tight;
+      }
+      return inOrder(won.list);
+    }
+
+    /** Cutting order: always on to the nearest part, starting at X0 Y0. */
+    function inOrder(list) {
+      var left = list.slice(), out = [], x = 0, y = 0;
+      while (left.length) {
+        var bi = 0, bd = Infinity;
+        for (var i = 0; i < left.length; i++) { var d = Math.hypot(left[i].x - x, left[i].y - y); if (d < bd - 1e-6) { bd = d; bi = i; } }
+        var p = left.splice(bi, 1)[0]; out.push(p); x = p.x; y = p.y;
+      }
+      return out;
+    }
+
+    // ---------------------------------------------------------------- G-code
+
+    function num(v, inches) { var s = v.toFixed(inches ? 5 : 4).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; }
+
+    /** One copy of a block of lines, turned by q quarter turns and moved to its place. */
+    function placeLines(prog, seg, part) {
+      var mm = prog.inches ? 25.4 : 1, c = [1, 0, -1, 0][part.q], s = [0, 1, 0, -1][part.q];
+      var grid = prog.inches ? 1e4 : 1e3; // offsets on the file's own grid keep its arcs exact
+      var tx = Math.round((part.x - (prog.cx * c - prog.cy * s)) / mm * grid) / grid;
+      var ty = Math.round((part.y - (prog.cx * s + prog.cy * c)) / mm * grid) / grid;
+      var st = copyState(seg.start), X = 0, Y = 0, sent = null, out = [];
+      for (var i = seg.a; i <= seg.b; i++) {
+        var line = prog.lines[i], r = readLine(line, st);
+        if (!r.moves) { out.push(line.replace(/^\s*N\d+\s*/i, '')); continue; }
+        if (r.has.X !== undefined) X = st.abs ? r.has.X : X + r.has.X;
+        if (r.has.Y !== undefined) Y = st.abs ? r.has.Y : Y + r.has.Y;
+        var ws = [], putXY = false, putIJ = false;
+        // The line before this copy may have left another motion mode behind.
+        if (!r.motionWord && sent === null) ws.push('G' + st.motion);
+        sent = st.motion;
+        var rotArc = part.q && st.plane === 17 && (st.motion === 2 || st.motion === 3);
+        r.words.forEach(function (w) {
+          if (w.l === 'N') return;
+          if (w.l === 'X' || w.l === 'Y') {
+            if (putXY) return;
+            putXY = true;
+            if (!st.abs) {
+              var dx = r.has.X || 0, dy = r.has.Y || 0;
+              ws.push('X' + num(dx * c - dy * s, prog.inches), 'Y' + num(dx * s + dy * c, prog.inches));
+            } else {
+              var both = part.q % 2 === 1;
+              if (both || r.has.X !== undefined) ws.push('X' + num(X * c - Y * s + tx, prog.inches));
+              if (both || r.has.Y !== undefined) ws.push('Y' + num(X * s + Y * c + ty, prog.inches));
+            }
+          } else if (rotArc && (w.l === 'I' || w.l === 'J')) {
+            if (putIJ) return;
+            putIJ = true;
+            var a = r.has.I || 0, b = r.has.J || 0;
+            ws.push('I' + num(a * c - b * s, prog.inches), 'J' + num(a * s + b * c, prog.inches));
+          } else ws.push(w.t);
+        });
+        out.push(ws.join(' ') + (r.note ? ' ' + r.note : ''));
+      }
+      return out;
+    }
+
+    function generate(prog, parts, name, safeZmm, byTool) {
+      var use = parts.filter(function (p) { return !p.skip; }), out = [];
+      var label = String(name).replace(/\(/g, '[').replace(/\)/g, ']');
+      out.push('(AutoFit: ' + use.length + (use.length === 1 ? ' part' : ' parts') + ')', '(Source: ' + label + ')');
+      var lift = prog.clearZ !== null ? 'G0 Z' + num(prog.clearZ, prog.inches) : 'G53 G0 Z' + num(safeZmm / (prog.inches ? 25.4 : 1), prog.inches);
+      var copyLines = function (from, to, keepEnd) {
+        for (var i = from; i <= to; i++) {
+          var line = prog.lines[i];
+          if (line.trim() === '%') continue;
+          if (!keepEnd && words(splitLine(line).code).some(function (w) { return w.l === 'M' && (w.v === 2 || w.v === 30); })) continue;
+          out.push(line);
+        }
+      };
+      var cut = function (s, p, n) {
+        out.push('(Part ' + (n + 1) + ' of ' + use.length + ')');
+        if (n) {
+          if (s.start.plane !== s.end.plane) out.push('G' + s.start.plane);
+          if (s.start.f && s.start.f !== s.end.f) out.push(s.start.f);
+        }
+        Array.prototype.push.apply(out, placeLines(prog, s, p));
+        if (s.end.motion > 3) out.push('G80');
+        out.push('G90', lift);
+      };
+      var cutting = prog.segs.filter(function (s) { return s.a >= 0; }), first = prog.segs.indexOf(cutting[0]), last = prog.segs.indexOf(cutting[cutting.length - 1]);
+      // Going back to the first tool needs its number; without one the parts stay sorted.
+      if (byTool !== false || cutting.length < 2 || !(cutting[0].tool > 0)) {
+        prog.segs.forEach(function (s) {
+          if (s.a < 0) { copyLines(s.from, s.to, true); return; }
+          copyLines(s.from, s.a - 1, true);
+          use.forEach(function (p, n) { cut(s, p, n); });
+          if (!s.end.abs) out.push('G91');
+          copyLines(s.b + 1, s.to, true);
+        });
+        return out.join('\n');
+      }
+      prog.segs.forEach(function (s, i) { if (i < first) copyLines(s.from, s.to, true); });
+      use.forEach(function (p, n) {
+        var done = n === use.length - 1;
+        for (var i = first; i <= last; i++) {
+          var s = prog.segs[i];
+          if (s.a < 0) { copyLines(s.from, s.to, false); continue; }
+          if (n && i === first) {
+            out.push('G90', 'G17');
+            if (!readLine(prog.lines[s.from], { motion: 0, abs: true, plane: 17 }).m6) out.push('M6 T' + s.tool);
+          }
+          copyLines(s.from, s.a - 1, true);
+          cut(s, p, n);
+          if (!s.end.abs) out.push('G91');
+          copyLines(s.b + 1, s.to, done);
+        }
+      });
+      prog.segs.forEach(function (s, i) { if (i > last) copyLines(s.from, s.to, true); });
+      return out.join('\n');
+    }
+
+    function outline(h) {
+      var pts = [];
+      for (var k = 0; k < N; k++) {
+        var j = (k + 1) % N, det = UX[k] * UY[j] - UY[k] * UX[j];
+        pts.push({ x: (h[k] * UY[j] - h[j] * UY[k]) / det, y: (UX[k] * h[j] - UX[j] * h[k]) / det });
+      }
+      return pts;
+    }
+
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, generate: generate, outline: outline, MAX_PARTS: MAX_PARTS };
+  })();
+  // ==== core end ====
+
+  var PLUGIN = 'com.ncsender.autofit', root = document.getElementById('af-root');
+  var BASE = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(FALLBACK_PORT) : '';
+  var $ = function (id) { return document.getElementById('af-' + id); };
+  var alive = function () { return root.isConnected; };
+  var getJson = function (path) { return fetch(BASE + path).then(function (r) { if (!r.ok) throw new Error(path); return r.json(); }); };
+  var closeDialog = function () { window.postMessage({ type: 'close-plugin-dialog' }, '*'); };
+
+  function note(title, text) {
+    root.innerHTML = '<div class="af-note"><h2></h2><p></p></div><div class="af-foot"><span></span><button type="button">Close</button></div>';
+    root.querySelector('h2').textContent = title;
+    root.querySelector('p').textContent = text;
+    root.querySelector('button').onclick = closeDialog;
+  }
+
+  var prog, shape, source, parts = [], bad = [], sel = null, drag = null, target = null, spot = null, view = { k: 1, ox: 0, oy: 0 };
+  var ms = {}, sender = '', imperial = false, U = 1, unit = 'mm', safeZ = -5, mat = { kind: 'rect', x: 300, y: 300, d: 300, pts: null }, reg, gap = 3, edge = 3, byTool = true, keepFile = false, busy = false, message = '';
+
+  function show(mm, digits) { return String(parseFloat((mm / U).toFixed(digits === undefined ? (imperial ? 3 : 1) : digits))); }
+  function triple(s) { var a = String(s || '').split(',').map(Number); return { x: a[0] || 0, y: a[1] || 0, z: a[2] || 0 }; }
+  function spindle() { return triple(ms.WPos); }
+  function ready() { return !!ms.connected && (ms.status === 'Idle' || ms.status === 'Jog') && !/running|tool|prob|homing|alarm|hold/i.test(sender); }
+
+  // ------------------------------------------------------------------ layout
+
+  function corners() { return mat.kind === 'free' ? mat.pts : []; }
+  function region() { return mat.kind === 'circle' ? AF.circle(mat.d) : mat.kind === 'free' ? AF.polygon(mat.pts) : AF.rect(mat.x, mat.y); }
+  function onMat(p) { return p.x >= reg.x0 && p.x <= reg.x1 && p.y >= reg.y0 && p.y <= reg.y1 && (!reg.pts || AF.inside(reg, p.x, p.y)); }
+  function matPath() {
+    if (mat.kind === 'circle') { var r = mat.d / 2 * view.k; return 'M' + (px(0) - r) + ' ' + py(0) + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0Z'; }
+    var pts = mat.kind === 'free' ? mat.pts : [{ x: 0, y: 0 }, { x: mat.x, y: 0 }, { x: mat.x, y: mat.y }, { x: 0, y: mat.y }];
+    return pts.map(function (p, i) { return (i ? 'L' : 'M') + px(p.x) + ' ' + py(p.y); }).join('') + 'Z';
+  }
+
+  function arrange() {
+    spot = null;
+    reg = region();
+    parts = AF.arrange({ shape: shape, region: reg, bad: bad, keep: parts.filter(function (p) { return p.fixed; }), canRotate: prog.canRotate });
+    if (parts.indexOf(sel) < 0 && bad.indexOf(sel) < 0 && corners().indexOf(sel) < 0) sel = null;
+    draw();
+  }
+
+  function board() { return new AF.Board(shape, reg, 0, bad, parts); }
+
+  /** Nearest free spot to where a part was dropped; back where it was if there is none. */
+  function settle(p, from) {
+    var b = board(), far = Math.max(prog.w, prog.d) * 1.2, st = Math.max(0.5, far / 120);
+    if (b.free(p.x, p.y, p.q, p)) return;
+    for (var r = st; r <= far; r += st) for (var a = 0; a < 48; a++) {
+      var x = p.x + r * Math.cos(a * Math.PI / 24), y = p.y + r * Math.sin(a * Math.PI / 24);
+      if (b.free(x, y, p.q, p)) { p.x = x; p.y = y; return; }
+    }
+    p.x = from.x; p.y = from.y; p.q = from.q;
+  }
+
+  function remember() {
+    window.__ncAutoFit = { source: source, out: window.__ncAutoFit && window.__ncAutoFit.source === source ? window.__ncAutoFit.out : null, parts: parts, bad: bad };
+  }
+
+  // ----------------------------------------------------------------- drawing
+
+  function px(x) { return view.ox + x * view.k; }
+  function py(y) { return view.oy - y * view.k; }
+  function at(e) { var r = $('svg').getBoundingClientRect(), z = r.width / ($('svg').clientWidth || r.width); return { x: ((e.clientX - r.left) / z - view.ox) / view.k, y: (view.oy - (e.clientY - r.top) / z) / view.k }; }
+  function partAt(p) { return 'translate(' + px(p.x) + ' ' + py(p.y) + ')'; }
+
+  function draw() {
+    var svg = $('svg'), W = svg.clientWidth, H = svg.clientHeight;
+    remember();
+    if (!W || !H) return;
+    var X = reg.x1 - reg.x0, Y = reg.y1 - reg.y0, o = '', i;
+    // Room round the material for its size fields.
+    var pad = mat.kind === 'free' ? [112, 112, 52, 70] : mat.kind === 'circle' ? [32, 32, 24, 72] : [112, 32, 24, 72];
+    var k = Math.min((W - pad[0] - pad[1]) / X, (H - pad[2] - pad[3]) / Y);
+    view = { k: k, ox: pad[0] + (W - pad[0] - pad[1] - X * k) / 2 - reg.x0 * k, oy: pad[2] + (H - pad[2] - pad[3] + Y * k) / 2 + reg.y0 * k };
+    var grid = 50; while (grid * k < 26) grid *= 2;
+    for (i = view.ox % (grid * k) - grid * k; i < W; i += grid * k) o += '<path d="M' + i + ' 0V' + H + '" stroke="var(--af-line)" opacity=".5"/>';
+    for (i = view.oy % (grid * k) - grid * k; i < H; i += grid * k) o += '<path d="M0 ' + i + 'H' + W + '" stroke="var(--af-line)" opacity=".5"/>';
+    o += '<defs><clipPath id="af-clip"><path class="af-mat" d="' + matPath() + '"/></clipPath><g id="af-one">';
+    var d = function (pts) { return pts.map(function (p, n) { return (n ? 'L' : 'M') + (p.x * k).toFixed(1) + ' ' + (-p.y * k).toFixed(1); }).join(''); };
+    o += '<path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + d(AF.outline(prog.h)) + 'Z"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + drawing.map(d).join('') + '"/></g></defs>';
+    o += '<path class="af-mat" d="' + matPath() + '" fill="var(--af-wood)"/><g clip-path="url(#af-clip)">';
+    for (i = 11; i < Y * k; i += 11) {
+      var w = Math.sin(i * 0.21) * 5, gy = py(reg.y0) - i, gx = px(reg.x0), gw = X * k;
+      o += '<path d="M' + gx + ' ' + gy + 'C' + (gx + gw * 0.3) + ' ' + (gy + w) + ' ' + (gx + gw * 0.6) + ' ' + (gy - w) + ' ' + (gx + gw) + ' ' + (gy + w / 2) + '" fill="none" stroke="var(--af-grain)"/>';
+    }
+    o += '</g>';
+    bad.forEach(function (b, n) {
+      var r = b.r * k;
+      o += '<g class="af-item" data-b="' + n + '" transform="' + partAt(b) + '"><circle r="' + Math.max(r, 22) + '" fill="transparent"/><circle r="' + r + '" fill="var(--af-knot)" stroke="var(--af-ring)" stroke-width="2"/>' +
+        '<ellipse rx="' + r * 0.62 + '" ry="' + r * 0.5 + '" fill="none" stroke="var(--af-ring)"/><ellipse rx="' + r * 0.28 + '" ry="' + r * 0.2 + '" fill="none" stroke="var(--af-ring)"/>' +
+        (sel === b ? '<circle r="' + (r + 4) + '" fill="none" stroke="var(--color-text-primary)" stroke-width="2.5"/>' : '') + '</g>';
+    });
+    var n = 0, label = Math.min(prog.w, prog.d) * k > 22;
+    parts.forEach(function (p, idx) {
+      if (!p.skip) n++;
+      o += '<g class="af-item' + (p.skip ? ' af-off' : '') + (sel === p ? ' af-sel' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
+        '<use href="#af-one" transform="rotate(' + -90 * p.q + ')"/>' + (label ? '<text y="5" text-anchor="middle" font-size="15" font-weight="600">' + n + '</text>' : '') + '</g>';
+    });
+    // Work zero with the X red, Y green arrows used everywhere in ncSender.
+    o += '<g transform="' + partAt({ x: 0, y: 0 }) + '" pointer-events="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M0 0H40" stroke="#e5534b"/><path d="M40 -6L51 0L40 6Z" fill="#e5534b" stroke="#e5534b" stroke-width="1"/>' +
+      '<path d="M0 0V-40" stroke="#57ab5a"/><path d="M-6 -40L0 -51L6 -40Z" fill="#57ab5a" stroke="#57ab5a" stroke-width="1"/>' +
+      '<circle r="5" fill="#fff" stroke="#1e2a32" stroke-width="1.5"/></g>' +
+      '<text x="' + px(0) + '" y="' + (py(0) + 23) + '" font-size="14" style="paint-order:stroke;stroke:var(--color-surface-muted);stroke-width:4px">X0 Y0</text>';
+    // Where the spindle is headed: a light ring with a point. The spindle itself: its collet
+    // nut seen from above, the bit at the exact centre.
+    o += '<g id="af-aim" pointer-events="none" stroke="var(--af-spin)" stroke-width="2" style="display:none"><path id="af-aimline" stroke-dasharray="3 6" stroke-linecap="round"/>' +
+      '<g id="af-aimx"><circle r="13" fill="color-mix(in srgb, var(--af-spin) 18%, transparent)" stroke-dasharray="5 3.17"/><circle r="3" fill="var(--af-spin)" stroke="#fff" stroke-width="1.2"/></g></g>';
+    var notches = [0, 60, 120, 180, 240, 300].map(function (a) { return '<path d="M0 -14.5V-11" transform="rotate(' + a + ')"/>'; }).join('');
+    o += '<g id="af-spin" class="af-item" data-s="1"><circle r="24" fill="var(--af-spin)" opacity=".2"/>' +
+      '<circle r="16" fill="#1c2733" stroke="#fff" stroke-width="2"/><g stroke="#8fa3b5" stroke-width="3.4" stroke-linecap="round">' + notches + '</g>' +
+      '<circle r="8.2" fill="#dfe7ee"/><circle r="8.2" fill="none" stroke="#0d151d" stroke-opacity=".35"/><circle r="4" fill="var(--af-spin)"/></g>';
+    o += '<g id="af-handles">' + handles() + '</g>';
+    o += '<path id="af-dimlines" fill="none" stroke="var(--color-text-secondary)" pointer-events="none"/>';
+    svg.innerHTML = o;
+    dims();
+    var go = $('go');
+    go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : 'No room for a part';
+    go.disabled = !n || busy;
+    drawSpindle(); bar();
+  }
+
+  /** What can be typed on the drawing: a value, where its field goes, and how to apply it. */
+  function sizes() {
+    if (mat.kind === 'circle') {
+      var y = py(-mat.d / 2) + 44;
+      return [{ v: mat.d, x: px(0), y: y, name: 'Diameter', line: [px(-mat.d / 2), y, px(mat.d / 2), y], set: function (v) { mat.d = v; } }];
+    }
+    if (mat.kind === 'rect') {
+      var by = py(0) + 44, lx = px(0) - 58;
+      return [
+        { v: mat.x, x: px(mat.x / 2), y: by, name: 'Material X', line: [px(0), by, px(mat.x), by], set: function (v) { mat.x = v; } },
+        { v: mat.y, x: lx, y: py(mat.y / 2), name: 'Material Y', line: [lx, py(0), lx, py(mat.y)], set: function (v) { mat.y = v; } }];
+    }
+    var P = mat.pts, turn = 0;
+    P.forEach(function (a, i) { var b = P[(i + 1) % P.length]; turn += a.x * b.y - b.x * a.y; });
+    return P.map(function (a, i) {
+      var b = P[(i + 1) % P.length], l = Math.hypot(b.x - a.x, b.y - a.y), g = (turn < 0 ? -1 : 1) / (l || 1);
+      var nx = (b.y - a.y) * g, ny = (b.x - a.x) * g; // outward, on screen
+      var off = Math.abs(nx) * 46 + Math.abs(ny) * 17 + 14;
+      return {
+        v: l, x: px((a.x + b.x) / 2) + nx * off, y: py((a.y + b.y) / 2) + ny * off, name: 'Side ' + (i + 1), hide: l * view.k < 30,
+        set: function (v) {
+          var next = AF.setSide(mat.pts, i, v);
+          if (AF.selfCrossing(next)) return 'The sides of the material can\'t cross';
+          mat.pts = AF.tidy(next); sel = null;
+        }
+      };
+    });
+  }
+
+  /** Places the size fields. They are reused, so one being typed in keeps its focus. */
+  function dims() {
+    var box = $('dims'), list = sizes(), lines = '';
+    while (box.children.length > list.length) box.lastChild.remove();
+    list.forEach(function (d, i) {
+      var l = box.children[i];
+      if (!l) {
+        l = document.createElement('label'); l.className = 'af-dim';
+        var f = document.createElement('input');
+        f.type = 'number'; f.step = 'any'; f.min = '1'; f.inputMode = 'decimal'; f.id = 'af-dim' + i;
+        l.append(f, unit); box.appendChild(l);
+        f.addEventListener('focus', function () { f.select(); });
+        f.addEventListener('keydown', function (e) { if (e.key === 'Enter') f.blur(); });
+        f.addEventListener('blur', function () { if (alive()) typed(i, f); });
+      }
+      var input = l.firstChild;
+      l.style.left = d.x + 'px'; l.style.top = d.y + 'px'; l.style.display = d.hide ? 'none' : '';
+      input.setAttribute('aria-label', d.name);
+      if (input !== document.activeElement) input.value = input.dataset.was = show(d.v);
+      if (d.line) {
+        var t = d.line[0] === d.line[2] ? [5, 0] : [0, 5];
+        lines += 'M' + d.line[0] + ' ' + d.line[1] + 'L' + d.line[2] + ' ' + d.line[3];
+        [0, 2].forEach(function (e) { lines += 'M' + (d.line[e] - t[0]) + ' ' + (d.line[e + 1] - t[1]) + 'L' + (d.line[e] + t[0]) + ' ' + (d.line[e + 1] + t[1]); });
+      }
+    });
+    if ($('dimlines')) $('dimlines').setAttribute('d', lines);
+  }
+  function typed(i, f) {
+    if (f.value === f.dataset.was) return;
+    var v = parseFloat(f.value) * U, d = sizes()[i], no = !(v >= 5 && v <= 10000) || !d ? 'That size can\'t be used' : d.set(v);
+    if (no) { f.value = f.dataset.was; say(no); return; }
+    message = ''; changed();
+  }
+
+  function handles() {
+    var o = '', P = corners(), home = P.length ? AF.homeOf(P) : -1;
+    P.forEach(function (c, n) {
+      var d = P[(n + 1) % P.length], mid = { x: (c.x + d.x) / 2, y: (c.y + d.y) / 2 };
+      if (Math.hypot(d.x - c.x, d.y - c.y) * view.k < 60) return;
+      o += '<g class="af-item" data-m="' + n + '" transform="' + partAt(mid) + '"><circle r="18" fill="transparent"/><circle r="9" fill="var(--color-surface)" stroke="var(--color-text-secondary)" stroke-width="1.5"/><path d="M-4 0h8M0 -4v8" stroke="var(--color-text-primary)" stroke-width="1.8"/></g>';
+    });
+    P.forEach(function (c, n) {
+      if (n === home) return;
+      o += '<g class="af-item" data-c="' + n + '" transform="' + partAt(c) + '"><circle r="20" fill="transparent"/><circle r="9" fill="' + (sel === c ? 'var(--color-text-primary)' : 'var(--color-accent)') + '" stroke="#fff" stroke-width="2.5"/></g>';
+    });
+    return o;
+  }
+
+  function drawSpindle() {
+    var g = $('spin'), svg = $('svg');
+    if (!g) return;
+    var s = spindle(), W = svg.clientWidth, H = svg.clientHeight;
+    var x = Math.min(W - 26, Math.max(26, px(s.x))), y = Math.min(H - 26, Math.max(26, py(s.y)));
+    g.setAttribute('transform', 'translate(' + x + ' ' + y + ')');
+    g.style.display = ms.connected ? '' : 'none';
+    var to = target || spot;
+    $('aim').style.display = to ? '' : 'none';
+    if (to) {
+      $('aimx').setAttribute('transform', 'translate(' + px(to.x) + ' ' + py(to.y) + ')');
+      $('aimline').setAttribute('d', target ? 'M' + x + ' ' + y + 'L' + px(to.x) + ' ' + py(to.y) : '');
+    }
+    ['x', 'y', 'z'].forEach(function (a) { $('p' + a).textContent = ms.connected ? (s[a] / U).toFixed(imperial ? 4 : 3).replace(/^-(0\.0+)$/, '$1') : '--'; });
+    $('move').disabled = !spot || !ms.connected;
+    $('mark').textContent = spot ? 'Mark bad area here' : 'Mark bad area at spindle';
+    $('mark').disabled = !(spot ? onMat(spot) : ms.connected && ms.status === 'Idle' && onMat(s));
+  }
+
+  var barKey = '';
+  function bar(force) {
+    if (drag) return;
+    var moving = !!target && ms.status === 'Jog', hint, acts = [];
+    if (moving) {
+      hint = 'The spindle is moving';
+      acts.push(['Stop', stopJog]);
+    } else if (bad.indexOf(sel) >= 0) {
+      hint = 'Bad area, ' + show(sel.r * 2) + ' ' + unit;
+      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); arrange(); }],
+        ['Larger', function () { sel.r = Math.min(300, sel.r + (imperial ? 3.175 : 3)); arrange(); }],
+        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; arrange(); }]);
+    } else if (corners().indexOf(sel) >= 0) {
+      hint = 'Corner of the material';
+      if (mat.pts.length > 4) acts.push(['Remove corner', function () {
+        // Pull the corner onto the one before or after it; the step disappears. Keep the larger result.
+        var P = mat.pts, n = P.length, k = P.indexOf(sel);
+        var tries = [(k + 1) % n, (k + n - 1) % n].map(function (i) { return AF.tidy(AF.dragCorner(P, k, P[i])); })
+          .filter(function (q) { return q.length >= 4 && q.length < n && AF.square(q) && !AF.selfCrossing(q) && AF.polygon(q).area > 100; })
+          .sort(function (a, b) { return AF.polygon(b).area - AF.polygon(a).area; });
+        if (!tries.length) { say('That corner can\'t be removed'); return; }
+        mat.pts = tries[0]; sel = null; changed();
+      }]);
+    } else if (parts.indexOf(sel) >= 0) {
+      hint = sel.skip ? 'This part will not be cut' : 'Drag to move this part';
+      if (!sel.skip && prog.canRotate && !shape.round) acts.push(['Rotate', function () {
+        var from = { x: sel.x, y: sel.y, q: sel.q };
+        sel.q = (sel.q + 1) % 4; sel.fixed = true; settle(sel, from); draw();
+      }]);
+      acts.push([sel.skip ? 'Put back' : 'Remove', function () { sel.skip = !sel.skip; sel.fixed = true; draw(); }]);
+    } else {
+      hint = parts.length ? spot ? 'X ' + show(spot.x) + ', Y ' + show(spot.y) : mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.' : 'This part is ' + show(prog.w) + ' \u00d7 ' + show(prog.d) + ' ' + unit + '. It does not fit on the material.';
+      if (parts.some(function (p) { return p.fixed; })) acts.push(['Arrange again', function () { unpin(); sel = null; arrange(); }]);
+      if (bad.length) acts.push(['Clear bad areas', function () { unpin(); bad = []; sel = null; arrange(); }]);
+    }
+    if (message) hint = message;
+    $('hint').textContent = hint;
+    // Only rebuild the buttons when they change: status updates arrive several
+    // times a second and a rebuilt button would lose the press in progress.
+    var key = acts.map(function (a) { return a[0]; }).join('|');
+    if (key === barKey && !force) return;
+    barKey = key;
+    var box = $('acts');
+    box.textContent = '';
+    acts.forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; b.onclick = function () { message = ''; a[1](); }; box.appendChild(b); });
+  }
+  function say(text) { message = text; bar(); }
+
+  // ----------------------------------------------------------------- machine
+
+  function send(cmd) {
+    return fetch(BASE + '/api/send-command', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: cmd, meta: { sourceId: 'plugin', plugin: PLUGIN } })
+    }).then(function (r) { return r.json(); }).then(function (r) {
+      if (r && (r.error || r.success === false || r.status === 'error' || r.status === 'skipped')) {
+        throw new Error((r.error && r.error.message) || r.message || (typeof r.error === 'string' ? r.error : '') || r.reason || 'The move was refused');
+      }
+      return r;
+    });
+  }
+  function stopJog() { target = null; send('0x85').catch(function () {}); drawSpindle(); }
+  function feed(axis, cap) { var f = ms['maxFeedrate' + axis] || ms.maxFeedrate || 1000; return Math.round(Math.min(f, cap)); }
+  var f3 = function (v) { return v.toFixed(3); };
+
+  /** Lift to the safe height, then travel. Jogs, so Stop works at any moment. */
+  function travel(p) {
+    if (!ready()) { target = null; say(ms.connected ? 'The machine is busy' : 'The machine is not connected'); drawSpindle(); return; }
+    // Same rule as ncSender's own jog: only a controller that insists on homing ($22, bit 2).
+    if (!ms.homed && (ms.homingCycle & 4)) { target = null; say('Home the machine to move the spindle from here. The jog buttons work without it.'); drawSpindle(); return; }
+    // Without homing the machine's safe height means nothing, so lift to the height
+    // the program itself travels at, above Z0.
+    var wco = triple(ms.WCO), high = prog.clearZ === null ? 10 : Math.max(5, prog.clearZ * (prog.inches ? 25.4 : 1));
+    var up = ms.homed ? triple(ms.MPos).z < safeZ - 0.01 : spindle().z < high - 0.01;
+    var lift = ms.homed ? 'G53 G21 G90 Z' + f3(safeZ) : 'G21 G90 Z' + f3(high), xy = Math.min(feed('X', 1e9), feed('Y', 1e9));
+    var mine = target = { x: p.x, y: p.y };
+    message = ''; drawSpindle();
+    (up ? send('$J=' + lift + ' F' + feed('Z', 1e9)) : Promise.resolve()).then(function () {
+      // Stop, or another drag, may have come in while the lift was being sent.
+      if (target === mine) return send('$J=G53 G21 G90 X' + f3(p.x + wco.x) + ' Y' + f3(p.y + wco.y) + ' F' + xy);
+    }).catch(function (e) { if (target === mine) target = null; say(e.message); drawSpindle(); });
+  }
+
+  function onState(s) {
+    if (!s) return;
+    var was = ms.status;
+    if (s.machineState) for (var k in s.machineState) ms[k] = s.machineState[k];
+    if (s.senderStatus) sender = s.senderStatus;
+    if (!prog || !$('svg')) return;
+    if (target && !(drag && drag.o === target)) {
+      var p = spindle();
+      if (was === 'Jog' && ms.status !== 'Jog' || Math.hypot(p.x - target.x, p.y - target.y) < 0.05) target = null;
+    }
+    drawSpindle(); bar();
+  }
+  function onMessage(e) {
+    if (!alive()) { window.removeEventListener('message', onMessage); return; }
+    if (e.data && e.data.type === 'server-state-update') onState(e.data.state);
+  }
+  window.addEventListener('message', onMessage);
+  var poll = setInterval(function () {
+    if (!alive()) { clearInterval(poll); return; }
+    getJson('/api/server-state').then(onState).catch(function () {});
+  }, 500);
+
+  // --------------------------------------------------------------------- page
+
+  var drawing = [];
+  /** The toolpath, thinned so that a hundred copies still draw quickly. */
+  function thin(strokes) {
+    var total = strokes.reduce(function (n, s) { return n + s.length; }, 0), each = Math.max(1, Math.ceil(total / 500));
+    if (strokes.length > 400) return [];
+    return strokes.map(function (s) { return s.filter(function (_, i) { return i % each === 0 || i === s.length - 1; }); });
+  }
+
+  function page() {
+    root.innerHTML =
+      '<div class="af-head"><div><h2>AutoFit</h2><p id="af-prog"></p></div><div class="af-sizes"><span>Material</span>' +
+      '<span class="af-kinds" role="group" aria-label="Material shape">' + [['rect', 'Rectangle', 'M3 6h18v12H3z'], ['circle', 'Circle', 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z'], ['free', 'Stepped shape', 'M4 4h8v8h8v8H4z']].map(function (k) {
+        return '<button type="button" data-kind="' + k[0] + '" aria-label="' + k[1] + '" title="' + k[1] + '"><svg viewBox="0 0 24 24"><path d="' + k[2] + '"/></svg></button>';
+      }).join('') + '</span>' +
+      '<span class="af-gap">Gap</span><label class="af-num af-short"><input id="af-gap" type="number" inputmode="decimal" step="any" min="0" aria-label="Gap between parts">' + unit + '</label>' +
+      '<span class="af-gap">Edge</span><label class="af-num af-short"><input id="af-edge" type="number" inputmode="decimal" step="any" min="0" aria-label="Margin along the edges of the material">' + unit + '</label></div></div>' +
+      '<div class="af-mid"><div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div></div>' +
+      '<div class="af-bar"><p id="af-hint" aria-live="polite"></p><span class="af-acts" id="af-acts"></span></div></div>' +
+      '<div class="af-side"><div class="af-dro"><div><span>X</span><b id="af-px"></b></div><div><span>Y</span><b id="af-py"></b></div><div><span>Z</span><b id="af-pz"></b></div></div>' +
+      '<nc-step-control></nc-step-control><nc-jog-control></nc-jog-control>' +
+      '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
+      '<div class="af-foot"><button type="button" id="af-close">Close</button><span class="af-end"><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button><button type="button" id="af-go"></button></span></div>';
+    var bits = prog.guessed ? 'bit size not known, using ' + show(6.35, 3) + ' ' + unit : prog.bits.length === 1 ? show(prog.bits[0], 3) + ' ' + unit + ' bit' : prog.bits.length + ' bits';
+    $('prog').textContent = source.name + ', ' + show(prog.w) + ' × ' + show(prog.d) + ' ' + unit + ', ' + bits;
+    kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
+
+    var gapTimer;
+    ['gap', 'edge'].forEach(function (id) {
+      $(id).addEventListener('input', function () {
+        clearTimeout(gapTimer);
+        gapTimer = setTimeout(function () {
+          if (!alive()) return;
+          var g = parseFloat($('gap').value) * U, e = parseFloat($('edge').value) * U;
+          if (!(g >= 0 && g <= 500 && e >= 0 && e <= 500)) return;
+          gap = g; edge = e; shape = new AF.Shape(prog.h, gap, edge); unpin(); save(); arrange();
+        }, 250);
+      });
+    });
+    root.querySelectorAll('[data-kind]').forEach(function (b) {
+      b.onclick = function () {
+        if (mat.kind === b.dataset.kind) return;
+        mat.kind = b.dataset.kind;
+        // Starts as an L the size of the rectangle.
+        if (mat.kind === 'free' && !mat.pts) {
+          var X = mat.x, Y = mat.y, cx = Math.round(X * 0.6), cy = Math.round(Y * 0.6);
+          mat.pts = [{ x: 0, y: 0 }, { x: X, y: 0 }, { x: X, y: cy }, { x: cx, y: cy }, { x: cx, y: Y }, { x: 0, y: Y }];
+        }
+        message = ''; sel = null; parts = []; kinds(); changed();
+      };
+    });
+    $('move').onclick = function () { var p = spot; spot = null; if (p) travel(p); bar(); };
+    $('mark').onclick = function () {
+      // The tapped spot; after moving there to check it, wherever the spindle is now.
+      var s = spot || spindle();
+      if (!onMat(s)) return;
+      message = ''; sel = { x: s.x, y: s.y, r: imperial ? 12.7 : 12 }; bad.push(sel); arrange();
+    };
+    $('close').onclick = closeDialog;
+    $('go').onclick = generate;
+    $('sort').setAttribute('aria-checked', byTool);
+    $('save').setAttribute('aria-checked', keepFile);
+    $('save').onclick = function () { keepFile = !keepFile; $('save').setAttribute('aria-checked', keepFile); save(); };
+    $('sort').onclick = function () { byTool = !byTool; $('sort').setAttribute('aria-checked', byTool); save(); };
+    pointers();
+    new ResizeObserver(function () { if (alive() && !drag) draw(); }).observe($('bed'));
+  }
+
+  function save() {
+    fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile })
+    }).catch(function () {});
+  }
+
+  function kinds() {
+    root.querySelectorAll('[data-kind]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.kind === mat.kind); });
+  }
+
+  /** Parts placed by hand belong to the board they were placed on. Removed ones stay removed only there too. */
+  function unpin() { parts = []; }
+
+  /** The material changed: forget bad areas that are no longer on it, then refill. */
+  function changed() {
+    unpin();
+    reg = region();
+    bad = bad.filter(onMat);
+    save(); arrange();
+  }
+
+  function pointers() {
+    var svg = $('svg');
+    svg.addEventListener('pointerdown', function (e) {
+      if (drag) return;
+      // A tap while a size is being typed only finishes the typing.
+      if ($('dims').contains(document.activeElement)) { document.activeElement.blur(); return; }
+      var g = e.target.closest('.af-item'), m = at(e);
+      message = '';
+      if (!g) { sel = null; spot = m; draw(); return; }
+      if (g.dataset.s) {
+        if (ms.status === 'Jog') return;
+        spot = null; target = { x: m.x, y: m.y };
+        drag = { o: target, dx: 0, dy: 0 };
+      } else if (g.dataset.c !== undefined || g.dataset.m !== undefined) {
+        var add = g.dataset.m !== undefined, n = Number(add ? g.dataset.m : g.dataset.c);
+        sel = add ? null : mat.pts[n]; spot = null;
+        drag = { corner: true, add: add, n: n, base: mat.pts };
+      } else {
+        sel = g.dataset.p !== undefined ? parts[g.dataset.p] : bad[g.dataset.b];
+        drag = { o: sel, g: g, dx: sel.x - m.x, dy: sel.y - m.y, part: g.dataset.p !== undefined, from: { x: sel.x, y: sel.y, q: sel.q }, b: board(), tap: m };
+        spot = null;
+      }
+      drag.id = e.pointerId; drag.x = e.clientX; drag.y = e.clientY;
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.moved = true; $('bed').classList.add('af-dragging');
+      var m = at(e), o = drag.o;
+      if (drag.corner) {
+        // Whole millimetres (or 0.05 in), and in line with another corner when close to it.
+        var snap = imperial ? 1.27 : 1, at2 = {};
+        ['x', 'y'].forEach(function (a) {
+          at2[a] = Math.round(m[a] / snap) * snap;
+          drag.base.forEach(function (c, i) { if ((drag.add || i !== drag.n) && Math.abs(c[a] - m[a]) * view.k < 7) at2[a] = c[a]; });
+        });
+        mat.pts = drag.add ? AF.addStep(drag.base, drag.n, at2) : AF.dragCorner(drag.base, drag.n, at2);
+        root.querySelectorAll('.af-mat').forEach(function (p) { p.setAttribute('d', matPath()); });
+        $('handles').innerHTML = handles();
+        dims();
+        return;
+      }
+      o.x = m.x + drag.dx; o.y = m.y + drag.dy;
+      if (o === target) { drawSpindle(); return; }
+      o.x = Math.min(reg.x1, Math.max(reg.x0, o.x)); o.y = Math.min(reg.y1, Math.max(reg.y0, o.y));
+      drag.g.setAttribute('transform', partAt(o));
+      if (drag.part) drag.g.classList.toggle('af-bad', !drag.b.free(o.x, o.y, o.q, o));
+    });
+    var end = function (e, cancelled) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag;
+      drag = null; $('bed').classList.remove('af-dragging');
+      if (!d.corner && d.o === target) {
+        if (d.moved && !cancelled) travel(d.o); else { target = null; drawSpindle(); bar(); }
+        return;
+      }
+      if (d.corner) {
+        var next = AF.tidy(mat.pts), wrong = AF.selfCrossing(next) || next.length < 4 || AF.polygon(next).area < 100;
+        if (!d.moved || cancelled || wrong) {
+          mat.pts = d.base;
+          if (wrong && d.moved) message = 'The sides of the material can\'t cross';
+          draw();
+        } else { mat.pts = next; sel = null; changed(); }
+        return;
+      }
+      if (cancelled) { d.o.x = d.from.x; d.o.y = d.from.y; }
+      if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
+      if (!d.part) { arrange(); return; }
+      d.o.fixed = true; settle(d.o, d.from); parts = AF.inOrder(parts); draw();
+    };
+    svg.addEventListener('pointerup', function (e) { end(e, false); });
+    svg.addEventListener('pointercancel', function (e) { end(e, true); });
+  }
+
+  function generate() {
+    if (busy) return;
+    busy = true; $('go').disabled = true;
+    var n = parts.filter(function (p) { return !p.skip; }).length;
+    var out = source.name.replace(/\.[^.]+$/, '') + '_autofit_' + n + '.nc';
+    var code = AF.generate(prog, parts, source.file || source.name, safeZ, byTool);
+    fetch(BASE + '/api/gcode-files/load-temp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: code, filename: out, sourceFile: source.file })
+    }).then(function (r) {
+      if (!r.ok) throw new Error();
+      remember(); window.__ncAutoFit.out = out;
+      if (!keepFile) { closeDialog(); return; }
+      // Saved before closing: a save still in flight would be abandoned.
+      return saveFile(out, code).then(closeDialog, function () {
+        busy = false; $('go').disabled = false; say('The program is loaded, but it could not be saved to File Manager.');
+      });
+    }).catch(function () { busy = false; $('go').disabled = false; say('The program could not be loaded. Try again.'); });
+  }
+
+  /** Saves in File Manager > AutoFit. A name already taken gets " (2)", " (3)"; nothing is overwritten. */
+  function saveFile(name, code) {
+    return getJson('/api/gcode-files').catch(function () { return null; }).then(function (list) {
+      var taken = {};
+      (function walk(entries) {
+        (entries || []).forEach(function (e) {
+          if (e && typeof e.path === 'string') taken[e.path.replace(/\\/g, '/').replace(/^\//, '').toLowerCase()] = true;
+          walk(e && e.children);
+        });
+      })(list && list.tree);
+      var path = function (n) { return 'AutoFit/' + (n < 2 ? name : name.replace(/(\.[^.]+)$/, ' (' + n + ')$1')); };
+      var next = function (n) {
+        while (taken[path(n).toLowerCase()]) n++;
+        if (n > 999) throw new Error();
+        // The list can be out of date, so the name is checked once more.
+        return fetch(BASE + '/api/gcode-files/file?path=' + encodeURIComponent(path(n))).then(function (r) {
+          if (r.status === 404) return path(n);
+          if (!r.ok) throw new Error();
+          return next(n + 1);
+        });
+      };
+      return next(1);
+    }).then(function (path) {
+      return fetch(BASE + '/api/gcode-files/file/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: path, content: code })
+      });
+    }).then(function (r) { if (!r.ok) throw new Error(); });
+  }
+
+  /** The single part: the loaded program, or the one an AutoFit result was made from. */
+  function findSource(job) {
+    var base = function (p) { return String(p || '').split(/[\\/]/).pop(); };
+    return fetch(BASE + '/api/gcode-files/current/download').then(function (r) { if (!r.ok) throw new Error('none'); return r.text(); }).then(function (text) {
+      if (!/^\s*\(AutoFit: /.test(text)) {
+        return { name: base(job.filename), file: job.sourceFile || job.filename, content: text };
+      }
+      var last = window.__ncAutoFit;
+      if (last && last.out === job.filename) return last.source;
+      // A result saved in File Manager names the part it was made from.
+      var named = text.match(/^\(Source: (.*)\)\s*$/m), tries = [job.sourceFile, named && named[1]].filter(Boolean);
+      var next = function () {
+        var path = tries.shift();
+        if (!path) return Promise.reject(new Error('result'));
+        return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (f) {
+          if (typeof f.content !== 'string' || /^\s*\(AutoFit: /.test(f.content)) throw new Error();
+          return { name: base(path), file: path, content: f.content };
+        }).catch(next);
+      };
+      return next();
+    });
+  }
+
+  Promise.all([getJson('/api/server-state'), getJson('/api/settings'), getJson('/api/tools').catch(function () { return []; })]).then(function (all) {
+    var settings = all[1], tools = Array.isArray(all[2]) ? all[2] : [];
+    onState(all[0]);
+    imperial = settings.unitsPreference === 'imperial'; U = imperial ? 25.4 : 1; unit = imperial ? 'in' : 'mm';
+    if (typeof settings.safeZHeight === 'number') safeZ = settings.safeZHeight;
+    var was = savedConfig && savedConfig.material;
+    if (was) {
+      ['x', 'y', 'd'].forEach(function (k) { if (was[k] >= 5) mat[k] = was[k]; });
+      if (Array.isArray(was.pts) && AF.square(was.pts) && !AF.selfCrossing(was.pts)) mat.pts = was.pts;
+      if (was.kind === 'circle' || (was.kind === 'free' && mat.pts)) mat.kind = was.kind;
+    }
+    if (savedConfig && savedConfig.gap >= 0 && typeof savedConfig.gap === 'number') gap = savedConfig.gap;
+    if (savedConfig && savedConfig.edge >= 0 && typeof savedConfig.edge === 'number') edge = savedConfig.edge;
+    if (savedConfig && savedConfig.sortByTool === false) byTool = false;
+    keepFile = !!(savedConfig && savedConfig.saveToFileManager);
+    var job = all[0].jobLoaded;
+    if (!job || !job.filename) throw new Error('none');
+    return findSource(job).then(function (src) {
+      var read = AF.readProgram(src.content, function (t, fromComment) {
+        if (fromComment) return fromComment;
+        var hit = tools.filter(function (x) { return x.toolId === t; })[0] || tools.filter(function (x) { return x.toolId == null && x.toolNumber === t; })[0];
+        return hit ? hit.diameter : null;
+      }, ms.tool);
+      if (!alive()) return;
+      if (read.error) { note('This program can\'t be used', read.error); return; }
+      source = src; prog = read; shape = new AF.Shape(prog.h, gap, edge); drawing = thin(prog.strokes);
+      var last = window.__ncAutoFit;
+      if (last && last.source && last.source.name === src.name && last.source.content === src.content) { parts = last.parts; bad = last.bad; }
+      page();
+      arrange();
+    });
+  }).catch(function (e) {
+    if (!alive()) return;
+    if (e.message === 'result') note('Load the single part first', 'AutoFit needs the program for one part. Open it, then start AutoFit again.');
+    else if (e.message === 'none') note('No program loaded', 'Open the program for one part, then start AutoFit again.');
+    else { console.error('[AutoFit]', e); note('AutoFit could not start', 'ncSender did not answer. Close this and try again.'); }
+  });
+})();
+</script>
