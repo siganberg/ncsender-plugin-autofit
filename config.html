@@ -326,7 +326,7 @@
       var W = Math.ceil((x1 - x0) / c) + 2 * pad + 1, H = Math.ceil((y1 - y0) / c) + 2 * pad + 1, ox = x0 - pad * c, oy = y0 - pad * c;
       var g = new Uint8Array(W * H), seen = {};
       var stamp = function (x, y, r) {
-        var rr = (r + 1.5 * c) * (r + 1.5 * c), n = Math.ceil((r + 1.5 * c) / c), ci = Math.round((x - ox) / c), cj = Math.round((y - oy) / c), key = ci + ',' + cj;
+        var rr = (r + 2 * c) * (r + 2 * c), n = Math.ceil((r + 2 * c) / c), ci = Math.round((x - ox) / c), cj = Math.round((y - oy) / c), key = ci + ',' + cj;
         if (seen[key] >= r) return;
         seen[key] = r;
         for (var v = Math.max(0, cj - n); v <= Math.min(H - 1, cj + n); v++) for (var u = Math.max(0, ci - n); u <= Math.min(W - 1, ci + n); u++) {
@@ -415,7 +415,7 @@
     function thin(strokes) {
       var seen = {}, lines = [], total = 0, tol = 0.05;
       strokes.forEach(function (s) {
-        var a = s[0], b = s[s.length - 1], key = [a.x, a.y, b.x, b.y, s.length].map(function (v) { return Math.round(v * 20); }).join();
+        var a = s[0], b = s[s.length - 1], m = s[s.length >> 1], key = [a.x, a.y, b.x, b.y, m.x, m.y, s.length].map(function (v) { return Math.round(v * 20); }).join();
         if (!seen[key]) { seen[key] = 1; lines.push(s); }
       });
       if (lines.length > 400) return [];

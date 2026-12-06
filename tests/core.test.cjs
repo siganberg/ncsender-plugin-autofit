@@ -444,3 +444,11 @@ test('outlines are fast enough while dragging', () => {
     assert.ok(ms < 1500);
   }
 });
+
+test('big parts: the outline is still never smaller than the cut; opposite arcs are both drawn', () => {
+  const big = read(ring([[0, 0], [1500, 0], [1500, 300], [600, 300], [600, 1000], [0, 1000]]), 6.35), loop = big.outline[0];
+  const d = q => Math.min(...loop.map((a, i) => { const b = loop[(i + 1) % loop.length], dx = b.x - a.x, dy = b.y - a.y, u = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.x - a.x - u * dx, q.y - a.y - u * dy); }));
+  assert.ok(Math.min(...big.strokes.flat().map(d)) >= 3.175 - 0.001);
+  const circle = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG2 X20 Y0 I10 J0 F1000\nG0 Z5\nG0 X0 Y0\nG1 Z-2\nG3 X20 Y0 I10 J0\nG0 Z5\nM30');
+  assert.equal(AF.thin(circle.strokes).length, 2);
+});
