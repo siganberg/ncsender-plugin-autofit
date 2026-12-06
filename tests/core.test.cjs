@@ -804,15 +804,15 @@ test('laser: a program that plunges for every part keeps its lifts', () => {
   }
 });
 
-// ---------------------------------------------------------------- numbering from the lower right to the upper left, and omitted parts
+// ---------------------------------------------------------------- numbering from the lower left to the upper right, and omitted parts
 
-test('numbers go from the lower right to the upper left, row by row', () => {
+test('numbers go from the lower left to the upper right, row by row', () => {
   const p = read(laserFlat);
   // two rows of three, given in no order, the second row a little uneven
   const at = [[120, 120], [50, 50], [190, 52], [50, 121], [190, 119], [120, 49]];
   const parts = at.map(([x, y]) => ({ x, y, q: 0 }));
   const n = AF.number([p], parts, []);
-  assert.deepEqual(n.no, [5, 3, 1, 6, 4, 2]);
+  assert.deepEqual(n.no, [5, 1, 3, 4, 6, 2]);
   assert.deepEqual(n.nth, n.no);
   assert.equal(n.total, 6); assert.deepEqual(n.of, [6]);
   // a part turned a quarter is as deep as the program is wide, and the rows are still found
@@ -824,16 +824,16 @@ test('numbers: each program has its own, and they follow the same order', () => 
   const progs = [read(laserFlat), read(laserFocus)];
   const parts = [{ x: 50, y: 50, q: 0 }, { x: 120, y: 50, q: 4 }, { x: 190, y: 50, q: 0 }, { x: 50, y: 120, q: 4 }, { x: 120, y: 120, q: 0 }, { x: 190, y: 120, q: 4 }];
   const n = AF.number(progs, parts, []);
-  assert.deepEqual(n.no, [3, 2, 1, 6, 5, 4]);
-  // within a program, in the same order: the first of each is the one nearest the lower right
-  assert.deepEqual(n.nth, [2, 1, 1, 3, 3, 2]);
+  assert.deepEqual(n.no, [1, 2, 3, 4, 5, 6]);
+  // within a program, in the same order: the first of each is the one nearest the lower left
+  assert.deepEqual(n.nth, [1, 1, 2, 2, 3, 3]);
   assert.deepEqual(n.of, [3, 3]);
 });
 
 test('omitting a part keeps its place and its number, and the program leaves it out', () => {
   const p = read(laserFlat), grid = [[50, 50], [120, 50], [190, 50], [50, 120], [120, 120], [190, 120]];
   const parts = grid.map(([x, y]) => ({ x, y, q: 0 }));
-  parts[1].skip = true; // the second from the right in the bottom row: number 2
+  parts[1].skip = true; // the middle one of the bottom row: number 2
   const g = AF.generate(p, parts, 'a', -5, true).split('\n');
   const labels = g.filter(l => /^\(Part /.test(l));
   assert.equal(labels.length, 5);
@@ -846,15 +846,84 @@ test('omitting a part keeps its place and its number, and the program leaves it 
   assert.equal(xs.length, 5);
   assert.ok(!xs.some(([x, y]) => Math.abs(x - 100) < 5 && Math.abs(y - 35) < 5), 'the omitted one is cut');
   assert.ok(xs.some(([x, y]) => Math.abs(x - 30) < 5 && Math.abs(y - 35) < 5));
-  // several programs, each as it would be cut alone: the numbers of each are its own, with its own count
+  // several programs that never change tool are cut in the order of the numbers; each part says its number, the program's letter and its place in the program
   const progs = [p, read(laserFocus)], mixed = parts.map((c, i) => ({ ...c, q: i % 2 ? 4 : 0, skip: i === 1 }));
-  const h = AF.generate(progs, mixed, ['a', 'b'], -5, true), [first, second] = h.split('(b: 2 parts)');
-  const nums = t => t.match(/\(Part (\d) of 3\)/g).map(l => +l.match(/\d/)[0]).sort();
-  assert.deepEqual(nums(first), [1, 2, 3]);
-  assert.deepEqual(nums(second), [2, 3]);
+  const h = AF.generate(progs, mixed, ['a', 'b'], -5, true).split('\n').filter(l => /^\(Part /.test(l));
+  assert.deepEqual(h, ['(Part 1 of 6 - A-1 a)', '(Part 3 of 6 - A-2 a)', '(Part 4 of 6 - B-2 b)', '(Part 5 of 6 - A-3 a)', '(Part 6 of 6 - B-3 b)']);
   // nothing omitted: as before, 1 to n
   const all = AF.generate(p, grid.map(([x, y]) => ({ x, y, q: 0 })), 'a', -5, true);
   assert.deepEqual(all.match(/\(Part \d of 6\)/g).map(l => +l.match(/\d/)[0]).sort(), [1, 2, 3, 4, 5, 6]);
+});
+
+test('the program cuts the parts in the order of their numbers: row by row from the lower left', () => {
+  const p = read(laserFlat);
+  // two rows of three, given in no order
+  const at = [[190, 120], [50, 50], [120, 120], [190, 50], [50, 120], [120, 50]];
+  const g = AF.generate(p, at.map(([x, y]) => ({ x, y, q: 0 })), 'a', -5, true).split('\n');
+  const said = g.filter(l => /^\(Part /.test(l)).map(l => +l.match(/^\(Part (\d+) of 6\)$/)[1]);
+  assert.deepEqual(said, [1, 2, 3, 4, 5, 6]);
+  // laserFlat is 40 by 30 and its centre is where the part is put, so a part at (x, y) starts at (x - 20, y - 15)
+  const starts = g.filter(l => /^G0 X/.test(l)).map(l => l.match(/X(-?[\d.]+) Y(-?[\d.]+)/).slice(1).map(Number));
+  assert.deepEqual(starts.map(([x, y]) => [Math.round(x + 20), Math.round(y + 15)]), [[50, 50], [120, 50], [190, 50], [50, 120], [120, 120], [190, 120]]);
+});
+
+// Two programs that say the same before their first move, with different shapes.
+const laserSmall = laserFlat.replace('G1 X40 F1500\nY30\nX0\nY0', 'G1 X20 F1500\nY20\nX0\nY0');
+
+test('programs that never change tool are cut one part after the other, in the order of the numbers', () => {
+  const progs = [read(laserFlat), read(laserSmall)];
+  // a checkerboard of the two, two rows of three
+  const l = [[50, 50, 0], [120, 50, 4], [190, 50, 0], [50, 120, 4], [120, 120, 0], [190, 120, 4]].map(([x, y, q]) => ({ x, y, q }));
+  const g = AF.generate(progs, l, ['a', 'b'], -5, true).split('\n');
+  const labels = g.filter(x => /^\(Part /.test(x));
+  assert.deepEqual(labels, ['(Part 1 of 6 - A-1 a)', '(Part 2 of 6 - B-1 b)', '(Part 3 of 6 - A-2 a)', '(Part 4 of 6 - B-2 b)', '(Part 5 of 6 - A-3 a)', '(Part 6 of 6 - B-3 b)']);
+  // they say the same, so the set-up is said once; the job ends once
+  assert.equal(g.filter(x => x === 'G21 G90').length, 1);
+  assert.equal(g.filter(x => x === 'M4 S800').length, 1);
+  assert.equal(g.filter(x => x === 'M30').length, 1);
+  assert.equal(g[g.length - 1], 'M30');
+  // every cut is where it should be
+  assert.equal(diff(cuts(g.join('\n')), expected(l, [laserFlat, laserSmall], progs)), '');
+  // with different set-ups the second one's is said again where the program changes
+  const other = [read(laserFlat), read(laserFocus)], h = AF.generate(other, l, ['a', 'b'], -5, true).split('\n');
+  assert.equal(h.filter(x => /^\(Part /.test(x)).length, 6);
+  assert.equal(h.filter(x => x === 'M3 S800').length, 3);
+  assert.equal(h.filter(x => x === 'M4 S800').length, 3);
+  // a program that changes tool is not mixed in: its parts stay together
+  const tools = AF.generate([read(two), read(laserFlat)], [{ x: 60, y: 60, q: 0 }, { x: 200, y: 60, q: 4 }, { x: 320, y: 60, q: 0 }], ['a', 'b'], -5, true);
+  assert.ok(/\(b: 1 part\)|\(a: 2 parts\)/.test(tools), 'cut one program after the other');
+});
+
+test('the layout is written into the program and read back as it was, omitted parts and all', () => {
+  const progs = [read(laserFlat), read(laserSmall), read(laserFocus)];
+  // the second program is omitted altogether; the third has nothing placed
+  const l = [{ x: 50.123456789, y: 50, q: 0, skip: false }, { x: 120, y: 50.5, q: 5, skip: true }, { x: 190, y: 50, q: 1, skip: false }, { x: 50, y: 120, q: 5, skip: true }];
+  const meta = { mat: { kind: 'rect', x: 609.6, y: 400, d: 300, pts: null }, gap: 3, edge: 3.175, nest: true, bad: [{ x: 300, y: 200, r: 12 }], qty: [3, 2, 0], fill: [false, true, false] };
+  const g = AF.generate(progs, l, ['a', 'b', 'c'], -5, true, [1, 0.5, 1], false, meta);
+  assert.equal(g.split('\n').filter(x => /^\(Source: /.test(x)).length, 2, 'both programs that have a part are named');
+  g.split('\n').filter(x => /^\(Layout: /.test(x)).forEach(x => assert.ok(x.length <= 80, x));
+  const back = AF.readLayout(g);
+  assert.deepEqual(back.mat, { kind: 'rect', x: 609.6, y: 400 });
+  assert.deepEqual([back.gap, back.edge, back.nest, back.laser], [3, 3.175, true, false]);
+  assert.deepEqual(back.programs, [{ qty: 3, fill: false, scale: 100 }, { qty: 2, fill: true, scale: 50 }]);
+  assert.deepEqual(back.bad, [{ x: 300, y: 200, r: 12 }]);
+  assert.equal(back.parts.length, 4);
+  back.parts.forEach((c, i) => {
+    assert.ok(Math.abs(c.x - l[i].x) < 1e-7 && Math.abs(c.y - l[i].y) < 1e-7, 'place ' + i);
+    assert.equal(c.q, l[i].q); assert.equal(c.skip, l[i].skip);
+  });
+  // when the first program has no part, the others still count from 0 in the order of the Source lines
+  const shifted = AF.readLayout(AF.generate(progs, [{ x: 50, y: 50, q: 4 }, { x: 120, y: 50, q: 8, skip: true }], ['a', 'b', 'c'], -5, true, undefined, true, { ...meta, mat: { kind: 'circle', d: 500 } }));
+  assert.deepEqual(shifted.parts.map(c => c.q), [0, 4]); assert.equal(shifted.laser, true); assert.deepEqual(shifted.mat, { kind: 'circle', d: 500 });
+  // a stepped material
+  const pts = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 200 }, { x: 200, y: 200 }, { x: 200, y: 300 }, { x: 0, y: 300 }];
+  const free = AF.readLayout(AF.generate(progs[0], l.slice(0, 1), 'a', -5, true, undefined, false, { ...meta, mat: { kind: 'free', pts } }));
+  assert.deepEqual(free.mat, { kind: 'free', pts });
+  // nothing is written unless asked for, and a program without a layout (or with a broken one) has none to read
+  assert.ok(!/Layout/.test(AF.generate(progs, l, ['a', 'b', 'c'], -5, true)));
+  assert.equal(AF.readLayout(AF.generate(progs, l, ['a', 'b', 'c'], -5, true)), null);
+  assert.equal(AF.readLayout(g.replace('(Layout: part 190 50 1 0)', '(Layout: part 190 nonsense 1 0)')), null);
+  assert.equal(AF.readLayout(g.replace(/\(Layout: program 1[^\n]*\n/, '')), null);
 });
 
 // ---------------------------------------------------------------- several parts on Fill, and a count of 0
@@ -1124,4 +1193,240 @@ test('nest: a nested outline and one that is not can be mixed, and parts on Fill
     const A = rows[i] ? [rows[i]] : ls[i], B = rows[j] ? [rows[j]] : ls[j];
     for (const a of A) for (const bb of B) assert.ok(pieceGap(a.v, bb.v) >= -0.001, `parts ${i} and ${j} overlap`);
   }
+});
+
+// ---------------------------------------------------------------- a part turned by any angle
+
+/** A closed loop of tiny relative moves, as a laser program writes it: 1500 moves of 0.001 mm resolution each. */
+const wiggle = (() => {
+  const n = 1500, r = 30, out = ['G21 G90 G17', 'T1 M6', 'S1000 M3', 'G0 X' + r + ' Y0', 'G0 Z5', 'G1 Z-1 F300', 'G91'];
+  let px = r, py = 0;
+  for (let i = 1; i <= n; i++) {
+    const a = 2 * Math.PI * i / n, x = r * Math.cos(a), y = 0.6 * r * Math.sin(a), dx = +(x - px).toFixed(3), dy = +(y - py).toFixed(3);
+    out.push('G1 X' + dx + ' Y' + dy); px += dx; py += dy;
+  }
+  out.push('G90', 'G0 Z5', 'M5', 'M30');
+  return out.join('\n');
+})();
+
+/** The cut points of one part with nothing turned, turned about the part's middle by deg degrees. */
+function turnedPoints(text, c, deg) {
+  const p = read(text), at = AF.generate([p], [{ x: c.x, y: c.y, q: 0 }], 'x', -5, true), th = deg * Math.PI / 180;
+  return cuts(at).map(([x, y]) => { const a = x - c.x, b = y - c.y; return [c.x + a * Math.cos(th) - b * Math.sin(th), c.y + a * Math.sin(th) + b * Math.cos(th)]; });
+}
+const closeTo = (a, b, tol, what) => {
+  assert.equal(a.length, b.length, what + ': ' + a.length + ' points against ' + b.length);
+  a.forEach(([x, y], i) => assert.ok(Math.abs(x - b[i][0]) <= tol && Math.abs(y - b[i][1]) <= tol, what + ' at ' + i + ': ' + x + ',' + y + ' against ' + b[i]));
+};
+
+test('free turn: a part turned by any angle is cut at that angle, about its middle, arcs and all', () => {
+  const c = { x: 140, y: 110 };
+  for (const text of [coaster, tag, rounded, laserFlat, wiggle]) {
+    const p = read(text);
+    for (const [q, a] of [[0, 30], [0, 0.1], [1, 33.7], [3, 89.9], [2, 12.5]]) {
+      const g = AF.generate([p], [{ x: c.x, y: c.y, q, a }], 'x', -5, true);
+      closeTo(cuts(g), turnedPoints(text, c, 90 * q + a), 0.002, 'q ' + q + ' a ' + a);
+    }
+    // no turn by hand at all is exactly what it was
+    assert.equal(AF.generate([p], [{ x: c.x, y: c.y, q: 1, a: 0 }], 'x', -5, true), AF.generate([p], [{ x: c.x, y: c.y, q: 1 }], 'x', -5, true));
+  }
+});
+
+test('free turn: relative moves do not drift, each is made up for by the next', () => {
+  const p = read(wiggle), g = AF.generate([p], [{ x: 100, y: 100, q: 0, a: 37.3 }], 'x', -5, true), th = 37.3 * Math.PI / 180;
+  const pts = cuts(g), raw = cuts(wiggle);
+  assert.ok(pts.length > 1400 && pts.length === raw.length);
+  // against the program's own path, from its own start: the part's place on the 0.001 grid is left out of it
+  let worst = 0;
+  pts.forEach(([x, y], i) => {
+    const a = raw[i][0] - raw[0][0], b = raw[i][1] - raw[0][1];
+    worst = Math.max(worst, Math.abs(x - pts[0][0] - (a * Math.cos(th) - b * Math.sin(th))), Math.abs(y - pts[0][1] - (a * Math.sin(th) + b * Math.cos(th))));
+  });
+  assert.ok(worst < 0.0003, 'the path is ' + worst + ' mm off after ' + pts.length + ' moves');
+});
+
+test('free turn: a turned part at another size, and the lines the rest of the program writes are the same', () => {
+  const p = read(tag), l = [{ x: 150, y: 120, q: 0, a: 20 }], plain = AF.generate([p], [{ x: 150, y: 120, q: 0 }], 'x', -5, true);
+  const g = AF.generate([p], l, 'x', -5, true, [0.8]);
+  const side = s => (s.match(/[ZFS]-?[\d.]+/g) || []).join(' ');
+  assert.equal(side(AF.generate([p], l, 'x', -5, true)), side(plain));
+  const th = 20 * Math.PI / 180, small = cuts(AF.generate([p], [{ x: 150, y: 120, q: 0 }], 'x', -5, true, [0.8]));
+  closeTo(cuts(g), small.map(([x, y]) => [150 + (x - 150) * Math.cos(th) - (y - 120) * Math.sin(th), 120 + (x - 150) * Math.sin(th) + (y - 120) * Math.cos(th)]), 0.002, 'at 80 per cent');
+});
+
+test('free turn: a variant turned by 90 degrees is the quarter turn, and a rectangle turns as it should', () => {
+  const f = AF.scaled(read(outline(BOX)), 1, true), shape = new AF.Shape([f.h], 3, 0);
+  assert.equal(shape.turned(0, 0), 0);
+  const v = shape.turned(0, 90);
+  assert.ok(v >= 4);
+  shape.h[v].forEach((r, k) => assert.ok(Math.abs(r - shape.h[1][k]) < 1e-6, 'direction ' + k));
+  // 40 x 30: turned by 30, the reach along X is 20 cos 30 + 15 sin 30
+  const w = shape.turned(0, 30), th = Math.PI / 6;
+  assert.ok(Math.abs(shape.h[w][0] - (20 * Math.cos(th) + 15 * Math.sin(th))) < 1e-6);
+  assert.ok(Math.abs(shape.h[w][16] - (20 * Math.sin(th) + 15 * Math.cos(th))) < 1e-6);
+  assert.equal(shape.turned(0, 30), w, 'made once');
+  assert.equal(shape.vq({ q: 0, a: 30 }), w);
+  assert.equal(shape.vq({ q: 2 }), 2);
+  // beside a plain copy, along X: clear from the sum of their reaches
+  const reach = 20 * Math.cos(th) + 15 * Math.sin(th);
+  assert.equal(shape.clear(0, w, 20 + reach + 3 + 1e-3, 0), true);
+  assert.equal(shape.clear(0, w, 20 + reach + 3 - 0.01, 0), false);
+});
+
+test('free turn: turned variants are forgotten when there are very many, and the next ones are right', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, true), shape = new AF.Shape([f.h], 3, 0, [f.nest]);
+  for (let i = 1; i <= 1600; i++) shape.turned(1, i / 20);
+  assert.equal(shape.pc.length, shape.h.length);
+  shape.tidy();
+  assert.equal(shape.h.length, 4);
+  assert.equal(shape.pc.length, 4);
+  const again = shape.turned(0, 45);
+  assert.equal(again, 4);
+  assert.equal(shape.pc.length, 5);
+  assert.ok(shape.pc[4].length === 2);
+});
+
+test('free turn: a turned part is checked against the real outlines, and a part in a hollow is not in the way', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, true), hull = new AF.Shape([f.h], 3, 0), fine = new AF.Shape([f.h], 3, 0, [f.nest]), R = AF.rect(300, 200);
+  const parts = [{ x: 60, y: 60, q: 0 }, { x: 84, y: 84, q: 0, a: 0.1 }];
+  assert.deepEqual(AF.clashes(fine, R, [], parts), [false, false], 'in the corner of the other one');
+  assert.deepEqual(AF.clashes(hull, R, [], parts), [true, true], 'by their hulls they overlap');
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0, a: 0.1 }]), [true, true], 'on top of each other');
+  // only the parts that were turned by hand are looked at, and the ones they overlap
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0 }]), [false, false]);
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0, a: 1 }, { x: 200, y: 100, q: 0 }]), [true, true, false]);
+  // omitted parts are not cut, so they are not in the way
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0, skip: true }, { x: 70, y: 70, q: 0, a: 1 }]), [false, false]);
+  // the edge of the material, and a bad area
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 5, y: 100, q: 0, a: 20 }]), [true]);
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 150, y: 100, q: 0, a: 20 }]), [false]);
+  assert.deepEqual(AF.clashes(fine, R, [{ x: 150, y: 100, r: 20 }], [{ x: 150, y: 100, q: 0, a: 20 }]), [true]);
+  // nothing turned by hand: nothing to say
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0 }]), [false, false]);
+});
+
+test('free turn: parts the operator turned stay where they are when the rest is laid out again', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, true), hull = new AF.Shape([f.h], 3, 3), fine = new AF.Shape([f.h], 3, 3, [f.nest]), R = AF.rect(300, 200);
+  const A = { x: 60, y: 60, q: 0, fixed: true }, B = { x: 84, y: 84, q: 0, a: 0.1, fixed: true };
+  const jobs = [{ type: 0, qty: 2, canRotate: true }];
+  const by = o => AF.arrange({ shape: hull, region: R, keep: [A, B], jobs, ...o });
+  const both = by({ fine });
+  assert.deepEqual(both.map(p => [p.x, p.y, p.q, p.a || 0]).sort(), [[60, 60, 0, 0], [84, 84, 0, 0.1]]);
+  // without the real outlines the one that was not turned is the one in the way, so it is put somewhere else
+  const lone = by({});
+  assert.ok(lone.some(p => p.a === 0.1 && p.x === 84 && p.y === 84));
+  assert.ok(!lone.some(p => p.x === 60 && p.y === 60));
+  // more parts are put round them and never on them
+  const more = AF.arrange({ shape: hull, fine, region: R, keep: [A, B], jobs: [{ type: 0, qty: 6, canRotate: true }] });
+  assert.equal(more.length, 6);
+  assert.ok(more.includes(A) && more.includes(B));
+  const turned = more.filter(p => p !== A && p !== B), b = new AF.Board(hull, R, 0, [], [A, B]);
+  turned.forEach(p => assert.ok(b.free(p.x, p.y, p.q), 'a new part is on one that was placed'));
+});
+
+test('free turn: the turn is written into the layout and read back, and the numbering still counts every part', () => {
+  const progs = [read(laserFlat)];
+  const l = [{ x: 50, y: 50, q: 0 }, { x: 120, y: 50.5, q: 1, a: 33.7, skip: false }, { x: 190, y: 50, q: 0, a: 12.25, skip: true }, { x: 50, y: 120, q: 3 }];
+  const meta = { mat: { kind: 'rect', x: 300, y: 200 }, gap: 3, edge: 3, nest: false, bad: [], qty: [4], fill: [false] };
+  const g = AF.generate(progs, l, ['a'], -5, true, undefined, false, meta);
+  g.split('\n').filter(x => /^\(Layout: /.test(x)).forEach(x => assert.ok(x.length <= 80, x));
+  const back = AF.readLayout(g);
+  assert.deepEqual(back.parts.map(p => p.a), [0, 33.7, 12.25, 0]);
+  assert.deepEqual(back.parts.map(p => p.q), [0, 1, 0, 3]);
+  assert.deepEqual(back.parts.map(p => p.skip), [false, false, true, false]);
+  // a layout written before parts could be turned by hand has no turn, and a nonsense one is none
+  assert.equal(AF.readLayout(g.replace(/ 33\.7\)/, ')')).parts[1].a, 0);
+  assert.equal(AF.readLayout(g.replace(/ 33\.7\)/, ' 133.7)')).parts[1].a, 0);
+  assert.equal(AF.readLayout(g.replace(/ 33\.7\)/, ' x)')).parts[1].a, 0);
+  const N = AF.number(progs, l, [1]);
+  assert.deepEqual(N.no.slice().sort((x, y) => x - y), [1, 2, 3, 4]);
+});
+
+// ---------------------------------------------------------------- more or fewer than fit equally, on Fill
+
+/** Every part on Fill, and how many more (or fewer, below 0) of each than fit equally. */
+const extraJobs = (extra, base) => many.map((p, type) => ({ type, qty: Infinity, canRotate: p.canRotate, extra: extra[type] || 0, ...(base ? { base: base[type] } : {}) }));
+const withExtra = (extra, { X = 640, Y = 400, keep = [], base } = {}) => {
+  const info = {}, l = AF.arrange({ shape: manyShape(), X, Y, bad: [], keep, jobs: extraJobs(extra, base), budget: 80, info });
+  return { l, info, n: [0, 1, 2].map(t => count(l, t)) };
+};
+const at3 = c => [c.x.toFixed(3), c.y.toFixed(3), c.q].join();
+const clear3 = l => { const progs = many.map(p => ({ h: p.h })), outs = l.map(c => outlineOf(c, progs)); for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) assert.ok(separation(outs[i], outs[j]) >= 3 - 0.001, `parts ${i} and ${j}`); };
+
+test('extra: one fewer of a part on Fill takes one away and the rest stay where they are', () => {
+  const equal = withExtra([0, 0, 0]), n = equal.n[0];
+  assert.deepEqual(equal.n, [n, n, n]);
+  assert.deepEqual(equal.info.base, { 0: n, 1: n, 2: n }, 'what fits equally is told');
+  const less = withExtra([-1, 0, -2]);
+  assert.deepEqual(less.n, [n - 1, n, n - 2]);
+  assert.deepEqual(less.info.base, { 0: n, 1: n, 2: n }, 'the number that fits does not change with the extra ones');
+  const was = new Set(equal.l.map(at3));
+  less.l.forEach(c => assert.ok(was.has(at3(c)), 'a part moved: ' + at3(c)));
+  // never below none
+  assert.deepEqual(withExtra([-99, 0, 0]).n, [0, n, n]);
+});
+
+test('extra: more of a part on Fill than fit equally go in the room that is left, and never on another part', () => {
+  const equal = withExtra([0, 0, 0]), n = equal.n[0];
+  const more = withExtra([0, 1, 0]);
+  assert.deepEqual(more.n, [n, n + 1, n], 'a tag more fits at the side');
+  assert.deepEqual(more.info.base, { 0: n, 1: n, 2: n });
+  const was = new Set(more.l.map(at3));
+  equal.l.forEach(c => assert.ok(was.has(at3(c)), 'a part of the equal layout moved: ' + at3(c)));
+  clear3(more.l);
+  // no room for the big round one: it is left out, and what is asked for is still known
+  const none = withExtra([2, 0, 0]);
+  assert.deepEqual(none.n, [n, n, n]);
+  assert.deepEqual(none.info.base, { 0: n, 1: n, 2: n });
+  // one part less of one and one more of another: the room that came free is used
+  const swap = withExtra([-1, 0, 0]).l, room = withExtra([-1, 2, 0]);
+  assert.equal(count(swap, 0), n - 1);
+  assert.ok(room.n[1] >= n + 1 && room.n[0] === n - 1, room.n.join('/'));
+  clear3(room.l);
+});
+
+test('extra: asking for one more again keeps the ones placed before it, and a round of the types goes in order', () => {
+  const key = c => at3(c), a1 = withExtra([1, 0, 0], { X: 800 }), a2 = withExtra([2, 0, 0], { X: 800 }), ab = withExtra([1, 1, 0], { X: 800 });
+  const base = a1.n[0] - 1;
+  assert.ok(a1.n[0] >= base + 1 && a2.n[0] >= a1.n[0]);
+  const s2 = new Set(a2.l.map(key)), sb = new Set(ab.l.map(key));
+  a1.l.forEach(c => assert.ok(s2.has(key(c)), 'moved by asking for one more: ' + key(c)));
+  a1.l.forEach(c => assert.ok(sb.has(key(c)), 'moved by asking for another part too: ' + key(c)));
+  clear3(a2.l); clear3(ab.l);
+});
+
+test('extra: a layout with every part kept does not place an extra part twice, and is told what fit before', () => {
+  const first = withExtra([0, 1, 0]), n = first.info.base[1];
+  const kept = first.l.map(c => ({ x: c.x, y: c.y, q: c.q, fixed: true, skip: false }));
+  // as the card asks (Auto-arrange off): the number that fit equally, from the layout before
+  const again = withExtra([0, 1, 0], { keep: kept, base: { 0: n, 1: n, 2: n } });
+  assert.deepEqual(again.n, first.n);
+  assert.ok(again.l.every(c => kept.includes(c)), 'nothing was placed again');
+  assert.deepEqual(again.info.base, { 0: n, 1: n, 2: n });
+  // a part that was placed and has been lost is placed again, as it is wanted
+  const lost = kept.filter(c => !(c.q >> 2 === 1 && c === kept.filter(k => k.q >> 2 === 1).pop()));
+  assert.equal(lost.length, kept.length - 1);
+  const back = withExtra([0, 1, 0], { keep: lost, base: { 0: n, 1: n, 2: n } });
+  assert.deepEqual(back.n, first.n);
+  // one more asked for on top of the kept ones
+  const up = withExtra([0, 2, 0], { keep: kept, base: { 0: n, 1: n, 2: n } });
+  assert.ok(up.n[1] >= first.n[1] && up.l.filter(c => kept.includes(c)).length === kept.length);
+  clear3(up.l);
+});
+
+test('extra: the number that fit and the extra ones are written into the layout and read back', () => {
+  const progs = [read(laserFlat), read(laserSmall)];
+  const l = [{ x: 50, y: 50, q: 0 }, { x: 120, y: 50.5, q: 4 }, { x: 190, y: 50, q: 4 }];
+  const meta = { mat: { kind: 'rect', x: 300, y: 200 }, gap: 3, edge: 3, nest: false, bad: [], qty: [1, 1], fill: [true, true], extra: [2, -1], fit: [5, 3] };
+  const g = AF.generate(progs, l, ['a', 'b'], -5, true, undefined, false, meta);
+  g.split('\n').filter(x => /^\(Layout: /.test(x)).forEach(x => assert.ok(x.length <= 80, x));
+  const back = AF.readLayout(g);
+  assert.deepEqual(back.programs, [{ qty: 1, fill: true, scale: 100, extra: 2, fit: 5 }, { qty: 1, fill: true, scale: 100, extra: -1, fit: 3 }]);
+  // a layout without extra ones is written as it always was
+  const plain = AF.generate(progs, l, ['a', 'b'], -5, true, undefined, false, { ...meta, extra: [0, 0], fit: [0, 0] });
+  assert.ok(!/ extra | fit /.test(plain.split('\n').filter(x => /^\(Layout: program/.test(x)).join('\n')));
+  // extra ones of a part that is not on Fill mean nothing
+  const counted = AF.readLayout(AF.generate(progs, l, ['a', 'b'], -5, true, undefined, false, { ...meta, fill: [false, true] }));
+  assert.deepEqual(counted.programs[0], { qty: 1, fill: false, scale: 100 });
+  assert.equal(AF.readLayout(g.replace(/ extra 2/, ' extra x')).programs[0].extra, undefined);
 });
