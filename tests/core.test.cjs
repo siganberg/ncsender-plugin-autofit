@@ -1430,3 +1430,22 @@ test('extra: the number that fit and the extra ones are written into the layout 
   assert.deepEqual(counted.programs[0], { qty: 1, fill: false, scale: 100 });
   assert.equal(AF.readLayout(g.replace(/ extra 2/, ' extra x')).programs[0].extra, undefined);
 });
+
+// ---- the user's pushstick (long, one bend, a dowel hole): copies interlock on a 12 x 19 in board
+const ringPath = (pts, z = -2) => `G21 G90\nG0 Z5\nG0 X${pts[0][0]} Y${pts[0][1]}\nG1 Z${z} F300\n` + pts.map(([x, y], i) => (i ? `G1 X${x} Y${y}${i === 1 ? ' F1500' : ''}` : '')).filter(Boolean).concat(`G1 X${pts[0][0]} Y${pts[0][1]}`).join('\n') + '\nG0 Z5\nM30';
+// The user's pushstick: long, with a bend, 394 x 196 mm, and a dowel hole each side.
+const stickPoints = [[-192, -100], [-174, -100], [-170, -99], [-168, -97], [177, -97], [179, -96], [182, -92], [182, -75], [183, -71], [195, -65], [198, -62], [200, -59], [200, -53], [199, -50], [195, -46], [192, -45], [186, -45], [-52, -40], [-58, -38], [-63, -33], [-64, -33], [-71, -25], [-72, -25], [-79, -19], [-80, -19], [-87, -11], [-88, -11], [-95, -4], [-96, -1], [-96, 5], [-95, 7], [-93, 18], [-92, 20], [-89, 36], [-88, 38], [-85, 54], [-83, 64], [-82, 72], [-84, 82], [-88, 88], [-89, 89], [-89, 91], [-98, 97], [-106, 100], [-116, 101], [-125, 99], [-130, 96], [-136, 90], [-136, 89], [-138, 88], [-141, 83], [-143, 71], [-158, -16], [-159, -21], [-164, -26], [-165, -29], [-167, -30], [-167, -31], [-168, -32], [-168, -33], [-170, -34], [-171, -37], [-176, -39], [-189, -40], [-193, -41], [-194, -43], [-195, -43], [-199, -48], [-200, -53], [-200, -92], [-198, -97], [-196, -99]].map(([x, y]) => [x * 0.96, y * 0.96]);
+const stickHole = (x, y, r) => `G0 Z5\nG0 X${x + r} Y${y}\nG1 Z-2 F300\nG2 X${x + r} Y${y} I${-r} J0 F1000`;
+const stickProgram = ringPath(stickPoints).replace('G0 Z5\nM30', stickHole(-115, 40, 7) + '\nG0 Z5\nM30');
+
+
+test('nest: pushstick copies interlock where their hulls cannot', () => {
+  const stick = read(stickProgram), board = (X, Y, nest) => nestedBoard([stick], false, 3, X, Y, undefined, nest);
+  assert.equal(board(482.6, 304.8, true).length, 2);
+  const tight = board(482.6, 280, true), hulls = board(482.6, 280, false);
+  assert.equal(tight.length, 2);
+  assert.equal(hulls.length, 1);
+  assert.ok(tightest(tight, [stick], false) >= 3 - 0.01, 'copies closer than the gap');
+  // turned the other way (19 x 12 in)
+  assert.equal(board(280, 482.6, true).length, 2);
+});
