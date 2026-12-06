@@ -200,6 +200,10 @@
   #af-root .af-chip .af-x { min-width: 28px; min-height: 24px; height: 24px; padding: 0; border-color: transparent; font-size: 14px; }
   #af-root .af-add { min-height: 36px; padding: 4px 14px; background: var(--color-accent); border-color: var(--color-accent); color: #fff; }
   #af-root .af-add:hover { border-color: var(--color-accent); filter: brightness(1.08); }
+  /* Clear: every program off the list at once, next to + Add part. */
+  #af-root .af-clear { min-height: 36px; padding: 4px 12px; }
+  #af-root .af-clear[hidden] { display: none; }
+  #af-root .af-empty .af-undoclear { min-height: 36px; padding: 4px 18px; }
   /* Zoom for the drawing. */
   #af-root .af-zoom {
     position: absolute; top: 10px; right: 10px; z-index: 1; display: flex; align-items: center; gap: 2px; padding: 3px;
@@ -2489,7 +2493,7 @@
     if (!items.length) {
       var mx = px((reg.x0 + reg.x1) / 2), my = py((reg.y0 + reg.y1) / 2), halo = 'paint-order:stroke;stroke:var(--af-wood);stroke-width:5px';
       o += '<text x="' + mx + '" y="' + (my - 4) + '" text-anchor="middle" font-size="20" font-weight="700" style="' + halo + '">Nothing to cut yet</text>' +
-        '<text x="' + mx + '" y="' + (my + 22) + '" text-anchor="middle" font-size="15" style="' + halo + '">Add a part from the list at the left</text>';
+        '<text x="' + mx + '" y="' + (my + 22) + '" text-anchor="middle" font-size="15" style="' + halo + '">Press + Add part, at the top left</text>';
     }
     bad.forEach(function (b, n) {
       var r = b.r * k;
@@ -2532,7 +2536,7 @@
     svg.innerHTML = o;
     dims();
     var go = $('go');
-    go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : !items.length ? 'Add a part' : allOff() ? 'All parts are at 0' : 'No room for a part';
+    go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : !items.length ? 'No parts yet' : allOff() ? 'All parts are at 0' : 'No room for a part';
     go.disabled = !n || busy;
     zoomUi(); drawSpindle(); tally(); bar();
   }
@@ -2791,7 +2795,7 @@
       if (sel.a && !sel.skip) acts.push(['Straighten', function () { straighten(sel); }]);
       acts.push([sel.skip ? 'Put back' : 'Omit', function () { omit(sel, !sel.skip); draw(); }]);
     } else {
-      if (!items.length) hint = 'Add a part to begin: pick a program from File Manager, or upload one from this computer.';
+      if (!items.length) hint = 'Press + Add part to begin: pick a program from File Manager, or upload one from this computer.';
       else if (!parts.length && allOff()) hint = 'Every part is set to 0, so nothing is cut. Raise a count, or turn on Fill.';
       else if (!parts.length) hint = items.length > 1 ? 'None of these parts fit on the material.' : 'This part is ' + show(items[0].fit.w) + ' \u00d7 ' + show(items[0].fit.d) + ' ' + unit + '. It does not fit on the material.';
       else if (spot) hint = 'X ' + show(spot.x) + ', Y ' + show(spot.y);
@@ -2799,7 +2803,7 @@
       else if (zoom.s > 1) hint = 'Zoomed in. Drag the background to move around. Fit shows all the material.';
       else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.';
       if (parts.length > 1) acts.push(['Select parts', startPick]);
-      if (!auto || parts.some(function (p) { return p.fixed; })) acts.push(['Arrange again', arrangeAgain]);
+      if (items.length && (!auto || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
       if (undoTo) acts.push(['Undo arrange', undoArrange]);
       if (bad.length) acts.push(['Clear bad areas', function () { bad = []; relayout(); }]);
     }
@@ -2904,7 +2908,26 @@
   }
 
   /** A program was added or taken away: everything is laid out again. */
-  function itemsChanged() { origin = items.length ? items[0].source : null; if (auto) unpin(); sel = null; undoTo = null; makeShape(); headline(); partsRow(); arrange(); }
+  /** The list as it was before Clear, for one Undo; gone as soon as a program is added. */
+  var cleared = null;
+  /** Every program off the list at once. The material, Gap, Edge and the bad areas stay. */
+  function clearAll() {
+    if (!items.length) return;
+    clearTimeout(qtyTimer);
+    cleared = { items: items, parts: parts.map(copyPart), auto: auto };
+    items = []; picks = []; pickMode = false; closeMenu();
+    itemsChanged();
+  }
+  /** The programs back as they were, and their parts where they were. */
+  function undoClear() {
+    if (!cleared || items.length) return;
+    var c = cleared;
+    cleared = null; items = c.items; auto = c.auto; syncAuto();
+    origin = items[0].source; undoTo = null;
+    makeShape(); headline(); partsRow();
+    parts = c.parts; keepLayout();
+  }
+  function itemsChanged() { if (items.length) cleared = null; origin = items.length ? items[0].source : null; if (auto) unpin(); sel = null; undoTo = null; makeShape(); headline(); partsRow(); arrange(); }
 
   var qtyTimer, resized = false;
   /** Counts and sizes are changed a tap at a time; lay out once the taps stop. */
@@ -2936,13 +2959,15 @@
 
   /** One card for each program: its letter and colour, how many, its size, Fill, and a way to take it out. */
   function partsRow() {
-    var box = $('parts');
+    var box = $('parts'), clr = $('clear');
     box.textContent = '';
+    if (clr) clr.hidden = items.length < 2;
     if (!items.length) {
       var none = document.createElement('div');
       none.className = 'af-empty';
-      none.innerHTML = '<p>No parts yet. Add the programs to cut, from File Manager or from this computer.</p><button type="button" class="af-add">+ Add part</button>';
-      none.querySelector('button').onclick = openPick;
+      // The one + Add part is at the top of the column, always in the same place.
+      none.innerHTML = cleared ? '<p>The list is cleared. Undo puts the ' + cleared.items.length + ' programs back, where they were.</p><button type="button" class="af-undoclear">Undo</button>' : '<p>No parts yet. Press <b>+ Add part</b> above to choose the programs to cut, from File Manager or from this computer.</p>';
+      if (cleared) none.querySelector('.af-undoclear').onclick = undoClear;
       box.appendChild(none);
       tally();
       return;
@@ -3254,7 +3279,7 @@
       '<span class="af-gap">Gap</span><label class="af-num af-short"><input id="af-gap" type="number" inputmode="decimal" step="any" min="0" aria-label="Gap between parts">' + unit + '</label>' +
       '<span class="af-gap">Edge</span><label class="af-num af-short"><input id="af-edge" type="number" inputmode="decimal" step="any" min="0" aria-label="Margin along the edges of the material">' + unit + '</label>' +
       '<button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button></div></div>' +
-      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
+      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
       '<div class="af-zoom" role="group" aria-label="Zoom"><button type="button" id="af-zout" aria-label="Zoom out" title="Zoom out">−</button><span id="af-zlevel">100%</span><button type="button" id="af-zin" aria-label="Zoom in" title="Zoom in. The wheel zooms where the pointer is.">+</button><button type="button" id="af-zfit" title="Show all the material">Fit</button></div></div>' +
       '<div class="af-bar"><p id="af-hint" aria-live="polite"></p>' +
@@ -3327,6 +3352,7 @@
     tap($('close'), closeDialog);
     tap($('go'), generate);
     $('add').onclick = openPick;
+    $('clear').onclick = clearAll;
     $('sort').setAttribute('aria-checked', byTool);
     $('save').setAttribute('aria-checked', keepFile);
     tap($('save'), function () { keepFile = !keepFile; $('save').setAttribute('aria-checked', keepFile); save(); });
