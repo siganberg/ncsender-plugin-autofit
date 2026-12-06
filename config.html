@@ -812,6 +812,41 @@
       return best >= margin - 1e-6;
     }
 
+    /** Douglas-Peucker: a closed ring, or an open line when `open` is set. */
+    function simplify(pts, tol, open) {
+      var n = pts.length, far = n - 1, i;
+      if (n < 3) return pts.slice();
+      if (open && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) < 1e-6) open = false; // a loop has no chord to measure from
+      if (!open) for (i = 1; i < n; i++) if (Math.hypot(pts[i].x - pts[0].x, pts[i].y - pts[0].y) > Math.hypot(pts[far].x - pts[0].x, pts[far].y - pts[0].y)) far = i;
+      var keep = {}, stack = open ? [[0, n - 1]] : [[0, far], [far, n]];
+      keep[0] = keep[far] = true;
+      while (stack.length) {
+        var s = stack.pop(), a = pts[s[0]], b = pts[s[1] % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9, m = -1, d, md = tol;
+        for (i = s[0] + 1; i < s[1]; i++) {
+          d = Math.abs((b.x - a.x) * (a.y - pts[i].y) - (a.x - pts[i].x) * (b.y - a.y)) / l;
+          if (d > md) { md = d; m = i; }
+        }
+        if (m >= 0) { keep[m] = true; stack.push([s[0], m], [m, s[1]]); }
+      }
+      return pts.filter(function (_, k) { return keep[k]; });
+    }
+
+    /** The toolpath for the preview: repeated passes drawn once, straight runs without their middle points. */
+    function thin(strokes) {
+      var seen = {}, lines = [], total = 0, tol = 0.05;
+      strokes.forEach(function (s) {
+        var a = s[0], b = s[s.length - 1], m = s[s.length >> 1], key = [a.x, a.y, b.x, b.y, m.x, m.y, s.length].map(function (v) { return Math.round(v * 20); }).join();
+        if (!seen[key]) { seen[key] = 1; lines.push(s); }
+      });
+      if (lines.length > 400) return [];
+      var out;
+      do {
+        out = lines.map(function (s) { return simplify(s, tol, true); });
+        total = out.reduce(function (n, s) { return n + s.length; }, 0); tol *= 1.6;
+      } while (total > 1500 && tol < 20);
+      return out;
+    }
+
     // ---------------------------------------------------------------- packing
 
     /**
@@ -982,6 +1017,20 @@
       var pts = [], n = 96;
       for (var i = 0; i < n; i++) pts.push({ x: d / 2 * Math.cos(i * TAU / n), y: d / 2 * Math.sin(i * TAU / n) });
       return polygon(pts);
+    }
+
+    /**
+     * Keeps the material inside what the machine can reach: X and Y travel in mm (a missing one is no limit).
+     * Changes mat (kind rect, circle or free) in place and says whether it had to.
+     */
+    function limitStock(mat, X, Y) {
+      var mx = X > 0 ? X : Infinity, my = Y > 0 ? Y : Infinity, was = false, lim = function (v, m) { if (v > m + 1e-6) { was = true; return m; } return v; };
+      if (mat.kind === 'circle') mat.d = lim(mat.d, Math.min(mx, my));
+      else if (mat.kind === 'free' && mat.pts) {
+        var pts = mat.pts.map(function (q) { return { x: lim(q.x, mx), y: lim(q.y, my) }; });
+        if (was) mat.pts = tidy(pts);
+      } else { mat.x = lim(mat.x, mx); mat.y = lim(mat.y, my); }
+      return was;
     }
 
     function selfCrossing(pts) {
@@ -2080,7 +2129,7 @@
       sources.forEach(function (k, j) { at[k] = j; });
       out.push('(Layout: material ' + (m.kind === 'circle' ? 'circle ' + f7(m.d) : m.kind === 'free' && m.pts ? 'free' : 'rect ' + f7(m.x) + ' ' + f7(m.y)) + ')');
       if (m.kind === 'free' && m.pts) m.pts.forEach(function (p) { out.push('(Layout: corner ' + f7(p.x) + ' ' + f7(p.y) + ')'); });
-      out.push('(Layout: gap ' + f7(meta.gap) + ' edge ' + f7(meta.edge) + ' nest ' + (meta.nest ? 1 : 0) + ' laser ' + (laser ? 1 : 0) + ')');
+      out.push('(Layout: gap ' + f7(meta.gap) + ' edge ' + f7(meta.edge) + ' nest ' + (meta.nest ? 1 : 0) + ' laser ' + (laser ? 1 : 0) + (meta.rotate === false ? ' rotate 0' : '') + ')');
       sources.forEach(function (k, j) {
         var f = scales && scales[k] > 0 ? scales[k] : 1;
         out.push('(Layout: program ' + j + ' qty ' + ((meta.qty && meta.qty[k]) | 0) + ' fill ' + (meta.fill && meta.fill[k] ? 1 : 0) + (meta.fill && meta.fill[k] && meta.extra && meta.extra[k] ? ' fit ' + ((meta.fit && meta.fit[k]) | 0) + ' extra ' + (meta.extra[k] | 0) : '') + ' scale ' + parseFloat((f * 100).toFixed(2)) + ')');
@@ -2095,7 +2144,7 @@
      * Source lines. Null when the program has none, or it can't be used.
      */
     function readLayout(text) {
-      var lay = { mat: null, gap: 0, edge: 0, nest: false, laser: false, programs: [], bad: [], parts: [] }, corners = [], found = false, bad = false;
+      var lay = { mat: null, gap: 0, edge: 0, nest: false, laser: false, rotate: true, programs: [], bad: [], parts: [] }, corners = [], found = false, bad = false;
       var good = function () { for (var i = 0; i < arguments.length; i++) if (typeof arguments[i] !== 'number' || !isFinite(arguments[i])) return false; return true; };
       String(text).split(/\r?\n/).forEach(function (line) {
         var m = /^\(Layout: (.*)\)\s*$/.exec(line);
@@ -2110,7 +2159,7 @@
           else if (w[1] === 'free') lay.mat = { kind: 'free' };
           else bad = true;
         } else if (w[0] === 'corner' && good(n[0], n[1])) corners.push({ x: n[0], y: n[1] });
-        else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; }
+        else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; lay.rotate = kv.rotate !== 0; }
         else if (w[0] === 'program' && Number(w[1]) === lay.programs.length && good(kv.qty, kv.scale)) lay.programs.push((function () {
           var pr = { qty: Math.max(0, Math.round(kv.qty)), fill: kv.fill === 1, scale: kv.scale };
           // On Fill, more or fewer than fit equally: how many fit, and how many more (or fewer, below 0)
@@ -2223,7 +2272,7 @@
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -2246,7 +2295,7 @@
   // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
   var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
   // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
-  var appLaser = false, laserSaved = false, nested = false;
+  var appLaser = false, laserSaved = false, nested = false, rotating = true;
   // Auto-arrange. On: a count, a size or the material that changes lays the parts out again. Off: the layout stays as it is, and moving, turning or
   // omitting a part changes only that part. undoTo is the layout before the last time everything was laid out afresh; restored, a layout that was opened as it was left.
   var auto = true, undoTo = null, restored = false;
@@ -2260,7 +2309,10 @@
   // ------------------------------------------------------------------ layout
 
   function corners() { return mat.kind === 'free' ? mat.pts : []; }
-  function region() { return mat.kind === 'circle' ? AF.circle(mat.d) : mat.kind === 'free' ? AF.polygon(mat.pts) : AF.rect(mat.x, mat.y); }
+  /** The material never goes past the machine's travel ($130, $131). */
+  function region() {
+    if (AF.limitStock(mat, ms.maxTravelX, ms.maxTravelY)) message = 'The material is limited to the machine\'s travel: ' + show(ms.maxTravelX) + ' × ' + show(ms.maxTravelY) + ' ' + unit;
+    return mat.kind === 'circle' ? AF.circle(mat.d) : mat.kind === 'free' ? AF.polygon(mat.pts) : AF.rect(mat.x, mat.y); }
   function onMat(p) { return p.x >= reg.x0 && p.x <= reg.x1 && p.y >= reg.y0 && p.y <= reg.y1 && (!reg.pts || AF.inside(reg, p.x, p.y)); }
   function matPath() {
     if (mat.kind === 'circle') { var r = mat.d / 2 * view.k; return 'M' + (px(0) - r) + ' ' + py(0) + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0Z'; }
@@ -2271,7 +2323,7 @@
   /** What to cut: each program, and how many (Infinity: as many as fit). */
   function jobs() {
     return items.map(function (it, t) {
-      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate };
+      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && rotating };
       if (it.fill) {
         // Auto-arrange off: the parts are all kept, so a part with extra ones asked for (or one that was just changed by the + or -) is a count like any other,
         // what fits equally and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of what fits equally.
@@ -2391,7 +2443,7 @@
     if (m.kind === 'rect') { mat.kind = 'rect'; mat.x = m.x; mat.y = m.y; }
     else if (m.kind === 'circle') { mat.kind = 'circle'; mat.d = m.d; }
     else { mat.kind = 'free'; mat.pts = m.pts; }
-    gap = lay.gap; edge = lay.edge; nested = lay.nest; laser = lay.laser;
+    gap = lay.gap; edge = lay.edge; nested = lay.nest; laser = lay.laser; rotating = lay.rotate !== false;
     return true;
   }
   /** Every part is on the material, clear of the others and of the bad areas. */
@@ -2410,7 +2462,7 @@
   }
 
   function remember() {
-    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad, auto: auto, cfg: { mat: mat, gap: gap, edge: edge, nested: nested, laser: laser } };
+    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad, auto: auto, cfg: { mat: mat, gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating } };
   }
 
   // ----------------------------------------------------------------- drawing
@@ -2641,7 +2693,7 @@
 
   // ------------------------------------------------------------ one part: omit it, or cut only it
 
-  function canTurn(p) { return !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
+  function canTurn(p) { return rotating && !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
   /** A quarter turn. A part that was turned by hand is not moved out of the way afterwards: it is shown red if it is in it. */
   function rotatePart(p, quiet) {
     var from = { x: p.x, y: p.y, q: p.q };
@@ -2896,7 +2948,7 @@
     if (read.error) return { error: read.error };
     var clash = AF.compatible(items.map(function (it) { return it.prog; }).concat(read));
     if (clash) return { error: clash };
-    return { item: { source: src, prog: read, drawing: thin(read.strokes), qty: 1, fill: false, extra: 0, base: undefined, scale: 1, fit: AF.scaled(read, 1, laser) } };
+    return { item: { source: src, prog: read, drawing: AF.thin(read.strokes), qty: 1, fill: false, extra: 0, base: undefined, scale: 1, fit: AF.scaled(read, 1, laser) } };
   }
 
   function headline() {
@@ -3264,12 +3316,6 @@
   }
 
   /** The toolpath, thinned so that a hundred copies still draw quickly. */
-  function thin(strokes) {
-    var total = strokes.reduce(function (n, s) { return n + s.length; }, 0), each = Math.max(1, Math.ceil(total / 500));
-    if (strokes.length > 400) return [];
-    return strokes.map(function (s) { return s.filter(function (_, i) { return i % each === 0 || i === s.length - 1; }); });
-  }
-
   function page() {
     root.innerHTML =
       '<div class="af-head"><div><h2>AutoFit</h2><p id="af-prog"></p></div><div class="af-sizes"><span>Material</span>' +
@@ -3287,7 +3333,7 @@
       '<div class="af-side"><div class="af-dro"><div><span>X</span><b id="af-px"></b></div><div><span>Y</span><b id="af-py"></b></div><div><span>Z</span><b id="af-pz"></b></div></div>' +
       '<nc-step-control></nc-step-control><nc-jog-control></nc-jog-control>' +
       '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
-      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" id="af-go"></button></span></div>' +
+      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" class="af-switch" id="af-rotate" role="switch" aria-label="Allow part rotation" title="Parts may be turned (quarter turns, and by hand) to fit more. Off, every part is cut as the program has it.">Allow rotation<i></i></button><button type="button" id="af-go"></button></span></div>' +
       '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
       '<div class="af-pickhead"><h2>Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
       '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
@@ -3360,8 +3406,10 @@
     $('laser').setAttribute('aria-checked', laser);
     $('laser').title = appLaser ? "ncSender's Laser Mode is on, so AutoFit starts in laser mode: the parts are placed with their outlines touching, so only Gap is left between them. Switch it off here to allow for the bit's width again, for this time only." : $('laser').title;
     $('nest').setAttribute('aria-checked', nested);
+    $('rotate').setAttribute('aria-checked', rotating);
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
+    tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });
     tap($('laser'), function () { laser = !laser; if (!appLaser) laserSaved = laser; $('laser').setAttribute('aria-checked', laser); refit(); makeShape(); headline(); partsRow(); relayout(); save(); });
     pointers();
@@ -3374,7 +3422,7 @@
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile, laser: laserSaved, nest: nested })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile, laser: laserSaved, nest: nested, rotate: rotating })
     }).catch(function () {});
   }
 
@@ -3591,7 +3639,7 @@
     var used = items.filter(function (it, t) { return placed(t) > 0; }), lead = (used[0] || items[0]).source;
     var out = lead.name.replace(/\.[^.]+$/, '') + (used.length > 1 ? '_plus' + (used.length - 1) : '') + '_autofit_' + n + '.nc';
     var code = AF.generate(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.source.file || it.source.name; }), safeZ, byTool, items.map(function (it) { return it.scale; }), laser,
-      { mat: mat, gap: gap, edge: edge, nest: nested, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
+      { mat: mat, gap: gap, edge: edge, nest: nested, rotate: rotating, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
         extra: items.map(function (it) { return it.fill ? it.extra | 0 : 0; }), fit: items.map(function (it, t) { return it.fill && it.extra ? fitOf(it, t) : 0; }) });
     fetch(BASE + '/api/gcode-files/load-temp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3687,6 +3735,7 @@
     // The laser switch starts on when ncSender's own Laser Mode is on; otherwise it is as it was left here.
     appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser || laserSaved;
     nested = !!(savedConfig && savedConfig.nest);
+    rotating = !(savedConfig && savedConfig.rotate === false);
     toolList = tools;
     var job = all[0].jobLoaded;
     // Nothing loaded, or a program that cannot be used: AutoFit still opens, empty, with a way to add the parts to cut.
@@ -3702,7 +3751,7 @@
       var resume = function () {
         var c = last.cfg;
         items = last.items; origin = last.source; parts = last.parts; bad = last.bad;
-        if (c) { mat = c.mat; gap = c.gap; edge = c.edge; nested = c.nested; laser = c.laser; }
+        if (c) { mat = c.mat; gap = c.gap; edge = c.edge; nested = c.nested; laser = c.laser; rotating = c.rotating !== false; }
         auto = last.auto !== false; restored = true; refit();
       };
       // With nothing loaded, the parts are as they were left.

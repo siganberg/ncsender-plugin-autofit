@@ -1449,3 +1449,41 @@ test('nest: pushstick copies interlock where their hulls cannot', () => {
   // turned the other way (19 x 12 in)
   assert.equal(board(280, 482.6, true).length, 2);
 });
+
+test('stock is limited to the machine travel', () => {
+  const rect = { kind: 'rect', x: 900, y: 500, d: 300, pts: null };
+  assert.ok(AF.limitStock(rect, 814, 1235));
+  assert.deepEqual([rect.x, rect.y], [814, 500]);
+  const fine = { kind: 'rect', x: 300, y: 300, d: 300, pts: null };
+  assert.ok(!AF.limitStock(fine, 814, 1235) && fine.x === 300);
+  assert.ok(!AF.limitStock(fine, undefined, 0), 'no travel known: no limit');
+  const ring = { kind: 'circle', x: 1, y: 1, d: 1000, pts: null };
+  AF.limitStock(ring, 814, 600);
+  assert.equal(ring.d, 600);
+  // An L with its long arm past the travel keeps square corners, the corner where the arms meet included.
+  const L = { kind: 'free', pts: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 200 }, { x: 300, y: 200 }, { x: 300, y: 700 }, { x: 0, y: 700 }] };
+  assert.ok(AF.limitStock(L, 814, 600));
+  assert.ok(L.pts.every(p => p.x <= 814 && p.y <= 600) && AF.square(L.pts) && !AF.selfCrossing(L.pts));
+});
+
+test('rotation off: the layout is kept in the header and parts keep the program\'s angle', () => {
+  const stick = read(stickProgram), fits = [AF.scaled(stick, 1, false)], shape = new AF.Shape(fits.map(f => f.h), 3, 3, fits.map(f => f.nest));
+  const run = canRotate => AF.arrange({ shape, X: 700, Y: 500, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate }], budget: 120 });
+  assert.ok(run(true).some(p => (p.q & 3) !== 0), 'the layout uses turns when it may');
+  assert.ok(run(false).every(p => (p.q & 3) === 0), 'no part is turned');
+  assert.ok(run(true).length >= run(false).length);
+  const base = { mat: { kind: 'rect', x: 700, y: 500 }, gap: 3, edge: 3, nest: true, bad: [], qty: [1], fill: [true], extra: [0], fit: [0] };
+  const off = AF.generate([stick], [{ x: 200, y: 150, q: 0 }], ['a'], -5, true, undefined, false, { ...base, rotate: false });
+  assert.equal(AF.readLayout(off).rotate, false);
+  assert.equal(AF.readLayout(AF.generate([stick], [{ x: 200, y: 150, q: 0 }], ['a'], -5, true, undefined, false, base)).rotate, true);
+});
+
+test('the preview toolpath keeps its shape, draws opposite arcs, and stays small', () => {
+  const p = read(stickProgram), t = AF.thin(p.strokes), total = t.reduce((n, s) => n + s.length, 0);
+  assert.ok(total <= 1500 && total > 20, 'points: ' + total);
+  const near = (q, s) => Math.min(...s.slice(1).map((b, i) => { const a = s[i], dx = b.x - a.x, dy = b.y - a.y, u = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.x - a.x - u * dx, q.y - a.y - u * dy); }));
+  // no drawn line cuts across the part: every point of the cut is within a millimetre of what is drawn
+  p.strokes.forEach(s => s.forEach(q => assert.ok(Math.min(...t.map(x => near(q, x))) < 1.0)));
+  const circle = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG2 X20 Y0 I10 J0 F1000\nG0 Z5\nG0 X0 Y0\nG1 Z-2\nG3 X20 Y0 I10 J0\nG0 Z5\nM30');
+  assert.equal(AF.thin(circle.strokes).length, 2);
+});
