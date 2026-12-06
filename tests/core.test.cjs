@@ -1524,3 +1524,24 @@ test('nest: a cut split into open strokes (tabs) is nested by the shape it enclo
   const box = read(['G21 G90', 'T1 M6', ...cut([[0, 0], [100, 0], [100, 40]]), ...cut([[96, 40], [0, 40], [0, 0]]), 'G0 Z5', 'M30'].join('\n'));
   assert.equal(box.nest, null);
 });
+
+test('units put back after the last move (a laser program ends with G20) are not a mix', () => {
+  const ok = read('G21 G90\nG0 X0 Y0\nG1 Z-2 F300\nG1 X50 Y0 F900\nG1 X50 Y20\nG1 X0 Y20\nG1 X0 Y0\nG0 Z5\nM30\nG20');
+  assert.equal(ok.inches, false);
+  assert.ok(Math.abs(ok.w - 56.35) < 0.1);
+  assert.ok(AF.readProgram('G20\nG1 X1 Y0 F5\nG21\nG1 X5 Y0\nM30', () => 3).error, 'a change before the cut is still refused');
+});
+
+test('nest: a part with many notches is packed by a few pieces that cover it', () => {
+  const pts = [[0, 0], [400, 0], [400, 40]];
+  for (let i = 0; i < 20; i++) pts.push([385 - i * 20, 40], [385 - i * 20, 20], [375 - i * 20, 20], [375 - i * 20, 40]);
+  pts.push([0, 40]);
+  const comb = read(outline(pts));
+  assert.ok(comb.nest, 'nestable: ' + comb.nestWhy);
+  assert.ok(comb.nest.pieces.length <= 14, 'pieces: ' + comb.nest.pieces.length);
+  const inPiece = (v, pc) => pc.p.every((a, i) => { const b = pc.p[(i + 1) % pc.p.length]; return (b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x) >= -1e-6; });
+  const flat = comb.strokes.flat();
+  assert.ok(flat.every(v => comb.nest.pieces.some(pc => inPiece(v, pc))), 'every point of the cut is inside a piece');
+  const f = AF.scaled(comb, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  assert.ok(AF.arrange({ shape, X: 450, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }).length >= 2);
+});

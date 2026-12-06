@@ -336,7 +336,8 @@
     function readProgram(text, diameterOf, firstTool) {
       var lines = text.split(/\r?\n/), inches = false, seenUnits = 0, i;
       var fail = function (msg) { return { error: msg }; };
-      var wcs = {}, commentDia = {};
+      var wcs = {}, commentDia = {}, lastMove = -1;
+      for (i = 0; i < lines.length; i++) { var mv = splitLine(lines[i]).code; if (mv.charAt(0) !== '$' && /[XYZ]\s*[+-]?[\d.]/.test(mv)) lastMove = i; }
       for (i = 0; i < lines.length; i++) {
         var d = lines[i].match(/\bT(\d+)\s+D\s*=\s*([\d.]+)/i);
         if (d) commentDia[d[1]] = parseFloat(d[2]);
@@ -347,8 +348,9 @@
         words(c).forEach(function (w) {
           if (w.l === 'A' || w.l === 'B' || w.l === 'C') bad = 'This is a rotary program. AutoFit only works with flat parts.';
           if (w.l !== 'G') return;
-          if (w.v === 20) { inches = true; seenUnits |= 1; }
-          if (w.v === 21) seenUnits |= 2;
+          // Units put back after the last move (a laser program ends with the machine's own G20) say nothing about the cut.
+          if (w.v === 20 && i <= lastMove) { inches = true; seenUnits |= 1; }
+          if (w.v === 21 && i <= lastMove) seenUnits |= 2;
           if (w.v >= 54 && w.v < 60) wcs[w.v] = 1;
           if (w.v === 10 || w.v === 92 || w.v === 52 || (w.v >= 38 && w.v < 39)) bad = 'This program changes the work zero or probes, so it can\'t be copied safely.';
         });
@@ -724,6 +726,34 @@
       return res;
     }
 
+    /**
+     * Too many pieces to test against one another: join the two whose joint hull adds the least until few enough
+     * are left. A piece only ever grows, so a part is never packed closer than it is. Null when there are far too many.
+     */
+    function mergePieces(pieces, max) {
+      if (pieces.length > 120) return null;
+      var list = pieces.map(function (pc) { return { p: pc.p, r: pc.r, a: area2(pc.p) / 2 }; }), cost = {};
+      var join = function (x, y) {
+        var key = x.id + ',' + y.id;
+        if (cost[key] === undefined) { var H = hullPoly(x.p.concat(y.p)); cost[key] = { h: H, c: area2(H) / 2 - x.a - y.a }; }
+        return cost[key];
+      };
+      list.forEach(function (x, i) { x.id = i; });
+      var next = list.length;
+      while (list.length > max) {
+        var best = null, bi = -1, bj = -1, i, j;
+        for (i = 0; i < list.length; i++) for (j = i + 1; j < list.length; j++) {
+          if (list[i].r !== list[j].r) continue;
+          var c = join(list[i], list[j]);
+          if (!best || c.c < best.c) { best = c; bi = i; bj = j; }
+        }
+        if (!best) return null;
+        var m = { p: best.h, r: list[bi].r, a: area2(best.h) / 2, id: next++ };
+        list.splice(bj, 1); list.splice(bi, 1); list.push(m);
+      }
+      return list.map(function (x) { return { p: x.p, r: x.r }; });
+    }
+
     /** The convex pieces of the kept loops and tails, or null (and why) when there is nothing to gain from nesting. */
     function piecesFrom(kept, tails, diag, why) {
       var MAXP = 14;
@@ -739,7 +769,8 @@
         tails.forEach(function (t) { var H = hullPoly(t.pts); pieces.push({ p: H, r: t.r }); outer.push({ p: H, r: t.r }); });
         if (pieces.length <= MAXP) break;
       }
-      if (pieces.length > MAXP) { why.r = 'complex'; return null; }
+      if (pieces.length > MAXP) pieces = mergePieces(pieces, MAXP);
+      if (!pieces) { why.r = 'complex'; return null; }
       if (pieces.length < 2) { why.r = 'convex'; return null; }
       var all = [], sum = 0;
       pieces.forEach(function (pc) { sum += area2(pc.p) / 2; Array.prototype.push.apply(all, pc.p); });
