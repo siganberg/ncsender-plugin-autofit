@@ -57,6 +57,8 @@
   #af-root .af-kinds button[aria-pressed=true] { background: var(--color-accent); }
   #af-root .af-kinds button[aria-pressed=true] svg { stroke: #fff; }
   #af-root .af-gap { margin-left: 8px; }
+  #af-root .af-axes button { width: auto; padding: 0 12px; font-weight: 600; font-size: 14px; color: var(--color-text-secondary); }
+  #af-root .af-axes button[aria-pressed=true] { color: #fff; }
   #af-root .af-num input {
     width: 100%; border: 0; background: none; padding: 10px 6px; font-size: 16px; font-family: inherit; text-align: right;
     color: var(--color-text-primary); border-radius: 8px; appearance: textfield; -moz-appearance: textfield;
@@ -1812,6 +1814,50 @@
       return won.list.filter(function (p) { return there.indexOf(p) < 0; });
     }
 
+    /**
+     * The smallest rectangle that holds the counted parts, found by trying sizes with arrange.
+     * o: { shape, jobs (every qty a number), bad, solve: 'x' | 'y' | 'both', X, Y (the side that stays), maxX, maxY (machine travel), time (ms) }.
+     * Returns { x, y, ok, partial, error }: ok when every part fits at that size; partial when time ran out.
+     */
+    function fitStock(o) {
+      var jobs = o.jobs, shape = o.shape, until = Date.now() + (o.time || 4000), total = 0, partial = false;
+      for (var j = 0; j < jobs.length; j++) { if (!(jobs[j].qty < Infinity)) return { error: 'fill' }; total += jobs[j].qty; }
+      if (!total) return { error: 'none' };
+      var mx = o.maxX > 0 ? o.maxX : Infinity, my = o.maxY > 0 ? o.maxY : Infinity, edge = shape.edge;
+      var holds = function (X, Y) {
+        var l = arrange({ shape: shape, X: X, Y: Y, bad: o.bad || [], keep: [], jobs: jobs, budget: 40 }), n = jobs.map(function () { return 0; });
+        l.forEach(function (p) { if (!p.skip) n[p.q >> 2]++; });
+        return jobs.every(function (b, t) { return n[t] >= b.qty; });
+      };
+      // The least X that holds the parts on a board Y deep (or Y on one X wide): a search between a size that does not and one that does.
+      var least = function (fixed, alongX) {
+        var cap = alongX ? mx : my, ok = function (v) { return alongX ? holds(v, fixed) : holds(fixed, v); };
+        var hi = Math.min(cap, 2 * shape.far + 2 * edge);
+        while (!ok(hi)) { if (hi >= cap || Date.now() > until) return null; hi = Math.min(cap, hi * 2); }
+        var lo = Math.max(1, hi / 2) - 1;
+        if (hi * 2 > cap && hi < cap) lo = hi / 2;
+        for (var i = 0; i < 16 && hi - lo > 0.5; i++) {
+          if (Date.now() > until) { partial = true; break; }
+          var m = (lo + hi) / 2;
+          if (ok(m)) hi = m; else lo = m;
+        }
+        return hi;
+      };
+      if (o.solve === 'x') { var x = least(o.Y, true); return x === null ? { x: mx, y: o.Y, ok: false } : { x: x, y: o.Y, ok: true, partial: partial }; }
+      if (o.solve === 'y') { var y = least(o.X, false); return y === null ? { x: o.X, y: my, ok: false } : { x: o.X, y: y, ok: true, partial: partial }; }
+      // Both: a handful of depths, the best shape by area; with the same area, the longer along X.
+      var ymin = Infinity;
+      for (var q = 0; q < shape.h.length; q++) ymin = Math.min(ymin, shape.h[q][N / 4] + shape.h[q][3 * N / 4] + 2 * edge);
+      var ymax = Math.min(my, Math.max(ymin * 3, (shape.far * 2 + 2 * edge) * Math.ceil(Math.sqrt(total)) * 1.5)), best = null, tries = 10;
+      for (var k = 0; k < tries; k++) {
+        if (Date.now() > until) { partial = true; break; }
+        var yy = ymin + (ymax - ymin) * k / (tries - 1), xx = least(yy, true);
+        if (xx === null) continue;
+        if (!best || xx * yy < best.x * best.y * 0.995 || (xx * yy <= best.x * best.y * 1.005 && xx > best.x)) best = { x: xx, y: yy };
+      }
+      return best ? { x: best.x, y: best.y, ok: true, partial: partial } : { x: mx, y: my, ok: false };
+    }
+
     /** Cutting order: always on to the nearest part, starting at X0 Y0. */
     function inOrder(list) {
       var left = list.slice(), out = [], x = 0, y = 0;
@@ -2272,7 +2318,7 @@
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -2295,7 +2341,7 @@
   // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
   var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
   // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
-  var appLaser = false, laserSaved = false, nested = false, rotating = true;
+  var appLaser = false, laserSaved = false, nested = false, rotating = true, sizing = { on: false, axis: 'both' }, sizeRun = 0;
   // Auto-arrange. On: a count, a size or the material that changes lays the parts out again. Off: the layout stays as it is, and moving, turning or
   // omitting a part changes only that part. undoTo is the layout before the last time everything was laid out afresh; restored, a layout that was opened as it was left.
   var auto = true, undoTo = null, restored = false;
@@ -2398,7 +2444,28 @@
   function relayout() {
     sel = null; undoTo = null;
     if (auto) unpin(); else trim();
-    arrange();
+    if (sizing.on && mat.kind === 'rect' && items.length) sizeStock(); else arrange();
+  }
+  /**
+   * Fit stock to parts: the smallest stock for the part counts. Runs when an option changes (counts, sizes, turning, Nest,
+   * Gap, Edge, the switch), never on opening, so a size that was typed stays as typed until then.
+   */
+  function sizeStock() {
+    var run = ++sizeRun;
+    if (items.some(function (it) { return it.fill; })) { say('Fit stock to parts needs a count for every part: turn Fill off.'); arrange(); return; }
+    say('Sizing the stock…');
+    setTimeout(function () {
+      if (!alive() || run !== sizeRun) return;
+      var r = AF.fitStock({ shape: shape, jobs: jobs(), bad: bad, solve: sizing.axis, X: mat.x, Y: mat.y, maxX: ms.maxTravelX, maxY: ms.maxTravelY });
+      if (run !== sizeRun) return;
+      if (r.error) { say(r.error === 'none' ? '' : 'Fit stock to parts needs a count for every part.'); arrange(); return; }
+      mat.x = Math.ceil(r.x * 10) / 10; mat.y = Math.ceil(r.y * 10) / 10;
+      reg = region(); bad = bad.filter(onMat); save();
+      var n = items.reduce(function (t, it) { return t + it.qty; }, 0);
+      message = r.ok ? 'The stock needs ' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ' for ' + n + (n === 1 ? ' part' : ' parts') + (r.partial ? ' (the best found in the time)' : '') + '.'
+        : 'The parts do not fit the machine\'s travel (' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ').';
+      arrange();
+    }, 30);
   }
   function trim() {
     var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), drop = [];
@@ -3322,6 +3389,8 @@
       '<span class="af-kinds" role="group" aria-label="Material shape">' + [['rect', 'Rectangle', 'M3 6h18v12H3z'], ['circle', 'Circle', 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z'], ['free', 'Stepped shape', 'M4 4h8v8h8v8H4z']].map(function (k) {
         return '<button type="button" data-kind="' + k[0] + '" aria-label="' + k[1] + '" title="' + k[1] + '"><svg viewBox="0 0 24 24"><path d="' + k[2] + '"/></svg></button>';
       }).join('') + '</span>' +
+      '<button type="button" class="af-switch" id="af-fitp" role="switch" aria-label="Fit the stock to the parts" title="Sizes the stock for the part counts, the smallest that holds them (never past the machine\'s travel). Your own sizes stay as typed until you change an option.">Fit stock to parts<i></i></button>' +
+      '<span class="af-kinds af-axes" id="af-axes" role="group" aria-label="Which side to size">' + [['x', 'X'], ['y', 'Y'], ['both', 'Both']].map(function (k) { return '<button type="button" data-axis="' + k[0] + '" title="' + (k[0] === 'both' ? 'Size X and Y' : 'Size ' + k[1] + ', keep the other side as typed') + '">' + k[1] + '</button>'; }).join('') + '</span>' +
       '<span class="af-gap">Gap</span><label class="af-num af-short"><input id="af-gap" type="number" inputmode="decimal" step="any" min="0" aria-label="Gap between parts">' + unit + '</label>' +
       '<span class="af-gap">Edge</span><label class="af-num af-short"><input id="af-edge" type="number" inputmode="decimal" step="any" min="0" aria-label="Margin along the edges of the material">' + unit + '</label>' +
       '<button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button></div></div>' +
@@ -3409,6 +3478,8 @@
     $('rotate').setAttribute('aria-checked', rotating);
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
+    tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) relayout(); else { sizeRun++; message = ''; bar(); } });
+    root.querySelectorAll('[data-axis]').forEach(function (b) { b.onclick = function () { sizing.axis = b.dataset.axis; kinds(); save(); relayout(); }; });
     tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });
     tap($('laser'), function () { laser = !laser; if (!appLaser) laserSaved = laser; $('laser').setAttribute('aria-checked', laser); refit(); makeShape(); headline(); partsRow(); relayout(); save(); });
@@ -3422,12 +3493,16 @@
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile, laser: laserSaved, nest: nested, rotate: rotating })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile, laser: laserSaved, nest: nested, rotate: rotating, fitStock: sizing.on, fitAxis: sizing.axis })
     }).catch(function () {});
   }
 
   function kinds() {
     root.querySelectorAll('[data-kind]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.kind === mat.kind); });
+    // Sizing the stock is for a rectangle: a circle or a stepped shape has no one side to size.
+    var rect = mat.kind === 'rect';
+    $('fitp').hidden = !rect; $('axes').hidden = !rect || !sizing.on; $('fitp').setAttribute('aria-checked', sizing.on);
+    root.querySelectorAll('[data-axis]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.axis === sizing.axis); });
   }
 
   /** Parts placed by hand belong to the board they were placed on. Removed ones stay removed only there too. */
@@ -3734,8 +3809,9 @@
     keepFile = !!(savedConfig && savedConfig.saveToFileManager);
     // The laser switch starts on when ncSender's own Laser Mode is on; otherwise it is as it was left here.
     appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser || laserSaved;
-    nested = !!(savedConfig && savedConfig.nest);
+    nested = !(savedConfig && savedConfig.nest === false); // on unless it was switched off
     rotating = !(savedConfig && savedConfig.rotate === false);
+    sizing = { on: !!(savedConfig && savedConfig.fitStock), axis: savedConfig && /^(x|y|both)$/.test(savedConfig.fitAxis) ? savedConfig.fitAxis : 'both' };
     toolList = tools;
     var job = all[0].jobLoaded;
     // Nothing loaded, or a program that cannot be used: AutoFit still opens, empty, with a way to add the parts to cut.

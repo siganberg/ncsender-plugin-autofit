@@ -1487,3 +1487,24 @@ test('the preview toolpath keeps its shape, draws opposite arcs, and stays small
   const circle = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG2 X20 Y0 I10 J0 F1000\nG0 Z5\nG0 X0 Y0\nG1 Z-2\nG3 X20 Y0 I10 J0\nG0 Z5\nM30');
   assert.equal(AF.thin(circle.strokes).length, 2);
 });
+
+test('fit stock to parts: the smallest stock that holds the counts, inside the machine travel', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const job = qty => [{ type: 0, qty, canRotate: true }];
+  const holds = (X, Y, qty) => AF.arrange({ shape, X, Y, bad: [], keep: [], jobs: job(qty), budget: 40 }).length >= qty;
+  // Y given: the least X; a hair less no longer holds the parts
+  const x = AF.fitStock({ shape, jobs: job(2), solve: 'x', X: 0, Y: 304.8, maxX: 814, maxY: 1235 });
+  assert.ok(x.ok && x.y === 304.8 && holds(x.x, 304.8, 2) && !holds(x.x - 3, 304.8, 2), JSON.stringify(x));
+  // X given: the least Y, which nests the pair (a board 482.6 wide needs about 262 for two)
+  const y = AF.fitStock({ shape, jobs: job(2), solve: 'y', X: 482.6, Y: 0, maxX: 814, maxY: 1235 });
+  assert.ok(y.ok && y.x === 482.6 && y.y < 270 && y.y > 250 && holds(482.6, y.y, 2) && !holds(482.6, y.y - 3, 2), JSON.stringify(y));
+  // Both: holds the parts, and is no bigger than the pair needs side by side
+  const both = AF.fitStock({ shape, jobs: job(2), solve: 'both', maxX: 814, maxY: 1235 });
+  assert.ok(both.ok && holds(both.x, both.y, 2) && both.x * both.y < 482.6 * 262 * 1.03, JSON.stringify(both));
+  // Not past the machine's travel: four do not fit 814 x 305 and it says so
+  const none = AF.fitStock({ shape, jobs: job(4), solve: 'x', X: 0, Y: 304.8, maxX: 814, maxY: 1235 });
+  assert.ok(!none.ok && none.x === 814);
+  // A part on Fill has no count to size for; no counts, nothing to do
+  assert.equal(AF.fitStock({ shape, jobs: [{ type: 0, qty: Infinity, canRotate: true }], solve: 'x', X: 0, Y: 300 }).error, 'fill');
+  assert.equal(AF.fitStock({ shape, jobs: job(0), solve: 'x', X: 0, Y: 300 }).error, 'none');
+});
