@@ -81,7 +81,7 @@
   #af-root .af-pick .af-more, #af-root .af-picking .af-item .af-more { display: none; }
   #af-root .af-picking .af-item[data-p] { cursor: pointer; }
   #af-root .af-band { fill: color-mix(in srgb, var(--color-accent) 16%, transparent); stroke: var(--color-accent); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
-  #af-root .af-off { --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
+  #af-root .af-off { --af-g: 0; --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
   /* An omitted part keeps its place and its number, but is drawn as an outline and its number is struck out. */
   #af-root .af-off text { opacity: 0.6; text-decoration: line-through; }
   /* The dots that open a part's menu: over the middle of the part, on its number, while the pointer is on it (always on the selected part, for touch). */
@@ -2712,7 +2712,10 @@
     var d = function (pts) { return pts.map(function (p, n) { return (n ? 'L' : 'M') + (p.x * k).toFixed(1) + ' ' + (-p.y * k).toFixed(1); }).join(''); };
     items.forEach(function (it, t) {
       var f = it.scale, big = function (pts) { return d(f === 1 ? pts : pts.map(function (p) { return { x: p.x * f, y: p.y * f }; })); };
-      o += '<g id="af-one' + t + '"><path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + (nested && it.fit.nest ? AF.nestOutline(it.fit.nest).map(function (o) { return d(o) + 'Z'; }).join('') : d(AF.outline(it.fit.h)) + 'Z') + '"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + it.drawing.map(big).join('') + '"/></g>';
+      var outlineD = nested && it.fit.nest ? AF.nestOutline(it.fit.nest).map(function (o) { return d(o) + 'Z'; }).join('') : d(AF.outline(it.fit.h)) + 'Z';
+      // The gap: a dark band of half the Gap all round, so two parts at the Gap have their bands just touching.
+      var halo = gap > 0 ? '<path d="' + outlineD + '" style="fill:none;stroke:rgba(0,0,0,0.34);stroke-linejoin:round;pointer-events:none;opacity:var(--af-g,1);stroke-width:' + (gap * k).toFixed(1) + '"/>' : '';
+      o += '<g id="af-one' + t + '">' + halo + '<path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + outlineD + '"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + it.drawing.map(big).join('') + '"/></g>';
     });
     o += '</defs>';
     o += '<path class="af-mat" d="' + matPath() + '" fill="var(--af-wood)"/><g clip-path="url(#af-clip)">';
