@@ -441,7 +441,7 @@
       paths.forEach(function (q) { for (k = 0; k < N; k++) q.g[k] -= cx * UX[k] + cy * UY[k]; });
       strokes.forEach(function (s) { all.push(s.map(function (p) { return { x: p.x * mm - cx, y: p.y * mm - cy }; })); });
       var nest = null, why = { r: '' };
-      try { nest = nestOf(strokes.map(function (s, n) { return { pts: all[n], r: s.seg && s.seg.r > 0 ? s.seg.r : 0 }; }), Math.hypot(2 * h[0], 2 * h[N / 4]), why); } catch (e) { nest = null; why.r = 'none'; }
+      try { nest = nestOf(strokes.map(function (s, n) { return { pts: all[n], r: s.seg && s.seg.r > 0 ? s.seg.r : 0 }; }), Math.hypot(2 * h[0], 2 * h[N / 4]), why, function () { var big = 0; strokes.forEach(function (s) { big = Math.max(big, s.seg && s.seg.r > 0 ? s.seg.r : 0); }); return big > 0 ? buildOutline(all.map(function (pts, n) { return { pts: pts, r: strokes[n].seg && strokes[n].seg.r > 0 ? strokes[n].seg.r : big }; }), big) : null; }); } catch (e) { nest = null; why.r = 'none'; }
       return {
         lines: lines, segs: segs, inches: inches, h: h, cx: cx, cy: cy, w: 2 * h[0], d: 2 * h[N / 4],
         paths: paths, canScale: canRotate, // arcs in another plane would not stay arcs
@@ -677,8 +677,8 @@
      * outline, an outline that is convex anyway, or one with too many pieces to be worth it. list is
      * [{ pts, r }]: each stroke the program cuts, in mm, and the radius of the bit that cut it.
      */
-    function nestOf(list, diag, why) {
-      var tol = 0.02, loops = [], tails = [], total = 0, seenKey = {}, MAXP = 14;
+    function nestOf(list, diag, why, raster) {
+      var tol = 0.02, loops = [], tails = [], total = 0, seenKey = {};
       list.forEach(function (s) { total += s.pts.length; });
       if (total > 40000) { why.r = 'big'; return null; }
       list.forEach(function (s) {
@@ -702,7 +702,16 @@
           tails.push({ pts: P.slice(Math.max(0, from - 1), Math.min(P.length, i + 1)), r: s.r });
         }
       });
-      if (!loops.length) { why.r = 'none'; return null; }
+      // A cut that is not a closed loop (tabs split it, say) has no outline of its own: take the shape the strokes enclose.
+      var viaShape = function () {
+        var polys = raster ? raster() : null, rr = 0;
+        list.forEach(function (s) { rr = Math.max(rr, s.r); });
+        if (!polys) return null;
+        var again = { r: '' }, res = piecesFrom(polys.map(function (P) { return { pts: P, r: rr, area: area2(P) / 2, box: boxOf(P) }; }), [], diag, again);
+        if (res) why.r = '';
+        return res;
+      };
+      if (!loops.length) { why.r = 'none'; return viaShape(); }
       loops.sort(function (a, b) { return b.area - a.area; });
       var kept = [];
       loops.forEach(function (L) {
@@ -710,6 +719,14 @@
         if (!kept.some(function (K) { return covers(K, L); })) kept.push(L);
       });
       tails = tails.filter(function (t) { t.box = boxOf(t.pts); return !kept.some(function (K) { return covers(K, t); }); });
+      var res = piecesFrom(kept, tails, diag, why);
+      if (!res && (why.r === 'convex' || why.r === 'complex')) res = viaShape() || null;
+      return res;
+    }
+
+    /** The convex pieces of the kept loops and tails, or null (and why) when there is nothing to gain from nesting. */
+    function piecesFrom(kept, tails, diag, why) {
+      var MAXP = 14;
       var eps = Math.max(0.03, diag * 0.0005), pieces, outer, tries;
       for (tries = 0; tries < 6; tries++, eps *= 2) {
         pieces = []; outer = [];
@@ -812,6 +829,102 @@
         best = Math.min(best, Math.hypot(dx - k.ax[i] - f * k.ex[i], dy - k.ay[i] - f * k.ey[i]));
       }
       return best >= margin - 1e-6;
+    }
+
+    // ---------------------------------------------------------------- real outline
+
+    /**
+     * The polygon(s) of everything the cut covers, holes and inside
+     * cuts filled in. The strokes are drawn as fat lines on a grid, whatever cannot be
+     * reached from outside is part of the shape, and the edge of that is traced and
+     * simplified. The grid errs on the outside, so the outline is never smaller than the cut.
+     * strokes: [{ pts: [{x, y}], r }] in mm. Returns an array of polygons, or null.
+     */
+    function buildOutline(strokes, erode) {
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, r0 = 0, i, j, k;
+      strokes.forEach(function (s) { r0 = Math.max(r0, s.r); s.pts.forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }); });
+      if (!(x1 >= x0) || !(r0 > 0)) return null;
+      var c = Math.max(0.25, (Math.max(x1 - x0, y1 - y0) + 2 * r0) / 700), pad = Math.ceil(r0 / c) + 4;
+      var W = Math.ceil((x1 - x0) / c) + 2 * pad + 1, H = Math.ceil((y1 - y0) / c) + 2 * pad + 1, ox = x0 - pad * c, oy = y0 - pad * c;
+      var g = new Uint8Array(W * H), seen = {};
+      var stamp = function (x, y, r) {
+        var rr = (r + 2 * c) * (r + 2 * c), n = Math.ceil((r + 2 * c) / c), ci = Math.round((x - ox) / c), cj = Math.round((y - oy) / c), key = ci + ',' + cj;
+        if (seen[key] >= r) return;
+        seen[key] = r;
+        for (var v = Math.max(0, cj - n); v <= Math.min(H - 1, cj + n); v++) for (var u = Math.max(0, ci - n); u <= Math.min(W - 1, ci + n); u++) {
+          var dx = ox + u * c - x, dy = oy + v * c - y;
+          if (dx * dx + dy * dy <= rr) g[v * W + u] = 1;
+        }
+      };
+      strokes.forEach(function (s) {
+        for (i = 0; i < s.pts.length; i++) {
+          var a = s.pts[i], b = s.pts[Math.min(i + 1, s.pts.length - 1)], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (c * 0.5)));
+          for (j = 0; j <= n; j++) stamp(a.x + (b.x - a.x) * j / n, a.y + (b.y - a.y) * j / n, s.r);
+        }
+      });
+      // Everything the outside can reach stays 2; what is left over is the shape.
+      var q = new Int32Array(W * H), head = 0, tail = 0;
+      g[0] = 2; q[tail++] = 0;
+      while (head < tail) {
+        var at = q[head++], u = at % W, v = (at - u) / W;
+        [[u - 1, v], [u + 1, v], [u, v - 1], [u, v + 1]].forEach(function (m) {
+          if (m[0] < 0 || m[1] < 0 || m[0] >= W || m[1] >= H) return;
+          var t = m[1] * W + m[0];
+          if (g[t] === 0) { g[t] = 2; q[tail++] = t; }
+        });
+      }
+      // Draw it back in by the bit radius for the shape of the path itself: what a tab left open stays closed at the bit's width.
+      if (erode > 0) {
+        var rim = [], n = Math.ceil(erode / c);
+        for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
+          if (g[j * W + i] !== 2) continue;
+          if ((i > 0 && g[j * W + i - 1] !== 2) || (i < W - 1 && g[j * W + i + 1] !== 2) || (j > 0 && g[(j - 1) * W + i] !== 2) || (j < H - 1 && g[(j + 1) * W + i] !== 2)) rim.push([i, j]);
+        }
+        rim.forEach(function (m) {
+          for (var v = Math.max(0, m[1] - n); v <= Math.min(H - 1, m[1] + n); v++) for (var u = Math.max(0, m[0] - n); u <= Math.min(W - 1, m[0] + n); u++) {
+            if ((u - m[0]) * (u - m[0]) + (v - m[1]) * (v - m[1]) <= (erode / c) * (erode / c)) g[v * W + u] = 2;
+          }
+        });
+      }
+      var filled = function (u, v) { return u >= 0 && v >= 0 && u < W && v < H && g[v * W + u] !== 2; };
+      // Edges between the shape and the outside, the shape on their left.
+      var VW = W + 1, out = {}, edges = 0, add = function (a, b) { (out[a] = out[a] || []).push({ to: b, used: false }); edges++; };
+      for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
+        if (!filled(i, j)) continue;
+        if (!filled(i, j - 1)) add(j * VW + i, j * VW + i + 1);
+        if (!filled(i + 1, j)) add(j * VW + i + 1, (j + 1) * VW + i + 1);
+        if (!filled(i, j + 1)) add((j + 1) * VW + i + 1, (j + 1) * VW + i);
+        if (!filled(i - 1, j)) add((j + 1) * VW + i, j * VW + i);
+      }
+      if (!edges) return null;
+      var loops = [];
+      Object.keys(out).forEach(function (key) {
+        out[key].forEach(function (e0) {
+          if (e0.used) return;
+          var ring = [], from = Number(key), e = e0;
+          for (;;) {
+            e.used = true; ring.push(from);
+            var to = e.to, dx = (to % VW) - (from % VW), dy = Math.floor(to / VW) - Math.floor(from / VW), next = null, low = Infinity;
+            (out[to] || []).forEach(function (f) {
+              if (f.used) return;
+              var ex = (f.to % VW) - (to % VW), ey = Math.floor(f.to / VW) - Math.floor(to / VW), turn = dx * ey - dy * ex;
+              if (turn < low) { low = turn; next = f; }
+            });
+            from = to; e = next;
+            if (!e) break;
+          }
+          loops.push(ring.map(function (id) { return { x: ox + (id % VW) * c, y: oy + Math.floor(id / VW) * c }; }));
+        });
+      });
+      var polys = [];
+      loops.forEach(function (ring) {
+        var area = 0;
+        ring.forEach(function (p, n) { var m = ring[(n + 1) % ring.length]; area += (p.x * m.y - m.x * p.y) / 2; });
+        if (area < 4 * c * c) return; // clockwise rings can't happen; specks are noise
+        var simple = simplify(ring, c);
+        if (simple.length >= 3) polys.push(simple);
+      });
+      return polys.length ? polys : null;
     }
 
     /** Douglas-Peucker: a closed ring, or an open line when `open` is set. */

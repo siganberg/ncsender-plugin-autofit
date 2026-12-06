@@ -1508,3 +1508,19 @@ test('fit stock to parts: the smallest stock that holds the counts, inside the m
   assert.equal(AF.fitStock({ shape, jobs: [{ type: 0, qty: Infinity, canRotate: true }], solve: 'x', X: 0, Y: 300 }).error, 'fill');
   assert.equal(AF.fitStock({ shape, jobs: job(0), solve: 'x', X: 0, Y: 300 }).error, 'none');
 });
+
+test('nest: a cut split into open strokes (tabs) is nested by the shape it encloses', () => {
+  // The pushstick's perimeter in two open runs with a gap between them, as a CAM program with a tab leaves it.
+  const cut = (pts, z = -2) => ['G0 Z5', 'G0 X' + pts[0][0] + ' Y' + pts[0][1], 'G1 Z' + z + ' F300', ...pts.slice(1).map(([x, y], i) => 'G1 X' + x + ' Y' + y + (i === 0 ? ' F1500' : ''))];
+  const k = 36, open = ['G21 G90', 'T1 M6', ...cut(stickPoints.slice(0, k + 1)), ...cut(stickPoints.slice(k + 1).concat([stickPoints[0]])), 'G0 Z5', 'M30'].join('\n');
+  const prog = read(open), closed = read(stickProgram);
+  assert.ok(prog.nest && prog.nestWhy === '', 'the open cut can be nested: ' + prog.nestWhy);
+  assert.ok(closed.nest);
+  const board = (p, X, Y, nest) => nestedBoard([p], false, 3, X, Y, undefined, nest);
+  assert.equal(board(prog, 482.6, 280, true).length, 2);
+  assert.equal(board(prog, 482.6, 280, false).length, 1);
+  assert.ok(tightest(board(prog, 482.6, 280, true), [prog], false) >= 3 - 0.01);
+  // A box cut in two open runs is still convex: nothing to nest.
+  const box = read(['G21 G90', 'T1 M6', ...cut([[0, 0], [100, 0], [100, 40]]), ...cut([[96, 40], [0, 40], [0, 0]]), 'G0 Z5', 'M30'].join('\n'));
+  assert.equal(box.nest, null);
+});
