@@ -314,3 +314,814 @@ test('fast enough while dragging', () => {
     assert.ok(ms < 1500);
   }
 });
+
+// ---------------------------------------------------------------- several different parts on one board
+
+const many = [coaster, tag, triangle].map(t => read(t));
+const manyShape = (gap = 3, edge = 3) => new AF.Shape(many.map(p => p.h), gap, edge);
+const jobsFor = qty => many.map((p, type) => ({ type, qty: qty[type], canRotate: p.canRotate }));
+const place = (qty, X = 600, Y = 400, bad = [], keep = [], shape = manyShape()) => AF.arrange({ shape, X, Y, bad, keep, jobs: jobsFor(qty) });
+const count = (l, type) => l.filter(c => c.q >> 2 === type).length;
+const TURNS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+/** Where a part's outline is: q is 4 * which program + quarter turns. */
+const outlineOf = (c, progs = many) => AF.outline(progs[c.q >> 2].h).map(({ x, y }) => { const [cs, sn] = TURNS[c.q & 3]; return [c.x + x * cs - y * sn, c.y + x * sn + y * cs]; });
+// Like overlaps(), for parts of different programs.
+function bump(A, B, gap) {
+  const P = outlineOf(A), Q = outlineOf(B);
+  for (let d = 0; d < 512; d++) {
+    const ux = Math.cos(d * Math.PI / 256), uy = Math.sin(d * Math.PI / 256), dot = v => v[0] * ux + v[1] * uy;
+    if (Math.min(...P.map(dot)) - Math.max(...Q.map(dot)) >= gap - 0.001) return false;
+  }
+  return true;
+}
+const clash = (l, gap = 3) => { let n = 0; for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) if (Math.hypot(l[i].x - l[j].x, l[i].y - l[j].y) < 700 && bump(l[i], l[j], gap)) n++; return n; };
+
+test('several parts: each gets the quantity asked for, and none touch', () => {
+  for (const [X, Y, qty, bad] of [[600, 400, [4, 3, 2], []], [600, 400, [1, 1, 1], []], [600, 400, [6, 6, 6], [{ x: 300, y: 200, r: 25 }]], [1220, 2440, [6, 10, 10], []], [600, 400, [0, 5, 5], []]]) {
+    const l = place(qty, X, Y, bad);
+    many.forEach((_, t) => assert.equal(count(l, t), qty[t], `${X}x${Y} ${qty}: part ${t} has ${count(l, t)}`));
+    assert.equal(clash(l), 0, `${X}x${Y} ${qty}`);
+    // inside the material with the margin, and away from the bad areas
+    l.forEach(c => outlineOf(c).forEach(([x, y]) => {
+      assert.ok(x >= 2.99 && y >= 2.99 && x <= X - 2.99 && y <= Y - 2.99, `${c.x},${c.y} q${c.q}`);
+      bad.forEach(b => assert.ok(Math.hypot(x - b.x, y - b.y) >= b.r + 2.99));
+    }));
+  }
+});
+
+test('several parts: the one on Fill takes what is left, the counted ones keep their room', () => {
+  const l = place([Infinity, 3, 2]), alone = fit(many[0], 600, 400).length;
+  assert.equal(count(l, 1), 3); assert.equal(count(l, 2), 2);
+  assert.ok(count(l, 0) >= 15 && count(l, 0) < alone, `${count(l, 0)} of ${alone}`);
+  assert.equal(clash(l), 0);
+  // only one part, on Fill: what AutoFit always did
+  const only = place([0, Infinity, 0]);
+  assert.equal(count(only, 1), only.length);
+  // (the last search stage runs against the clock, so two runs can differ by a part)
+  assert.ok(Math.abs(only.length - fit(many[1], 600, 400).length) <= 1, String(only.length));
+});
+
+test('several parts: when they do not all fit, the larger ones go first and nothing overlaps', () => {
+  const l = place([30, 30, 30]);
+  assert.ok(l.length >= 20 && l.length < 90, String(l.length));
+  many.forEach((_, t) => assert.ok(count(l, t) <= 30));
+  assert.equal(clash(l), 0);
+  assert.ok(l.every(c => c.lock === undefined), 'nothing is left locked');
+});
+
+test('several parts: a part the operator removed still counts, so it is not made up elsewhere', () => {
+  const gone = { x: 300, y: 200, q: 0, fixed: true, skip: true }, moved = { x: 100, y: 100, q: 4, fixed: true, skip: false };
+  const l = place([3, 1, 0], 600, 400, [], [gone, moved]);
+  assert.equal(count(l, 0), 3); assert.equal(count(l, 1), 1);
+  assert.ok(l.includes(gone) && l.includes(moved));
+  assert.equal(l.filter(c => !c.skip && c.q >> 2 === 0).length, 2);
+});
+
+test('several parts: counted parts are packed together near X0 Y0', () => {
+  const l = place([4, 3, 0], 1220, 2440);
+  // one strip along an edge, or a block in the corner: the rest of the board is left in one piece
+  const far = ['x', 'y'].map(a => Math.max(...l.map(c => c[a])));
+  assert.ok(Math.min(...far) < 450 && far[0] + far[1] < 900, JSON.stringify(l.map(c => [Math.round(c.x), Math.round(c.y)])));
+});
+
+test('several parts: a shape made of one outline is as before', () => {
+  const p = many[1], plain = new AF.Shape(p.h, 3), same = new AF.Shape([p.h], 3), two = new AF.Shape([many[0].h, p.h], 3);
+  assert.equal(plain.h.length, 4); assert.equal(same.h.length, 4); assert.equal(two.h.length, 8);
+  assert.deepEqual(plain.h, same.h);
+  assert.equal(two.isRound(0), true); assert.equal(two.isRound(5), false); assert.equal(plain.round, false);
+  const viaJobs = AF.arrange({ shape: plain, X: 600, Y: 400, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: p.canRotate }] });
+  assert.ok(Math.abs(viaJobs.length - fit(p, 600, 400).length) <= 1, String(viaJobs.length));
+});
+
+test('several parts: fast enough while the quantities are being changed', () => {
+  for (const [X, Y, qty] of [[610, 400, [5, 5, 5]], [1220, 1220, [20, 20, 20]], [1220, 2440, [Infinity, 10, 10]]]) {
+    const t = Date.now(), l = place(qty, X, Y, [{ x: 200, y: 200, r: 20 }]), ms = Date.now() - t;
+    console.log(`${X}x${Y} ${qty.map(v => v === Infinity ? 'fill' : v)}: ${l.length} parts, ${ms} ms`);
+    assert.ok(ms < 3000);
+  }
+});
+
+// ---------------------------------------------------------------- the G-code of several programs
+
+const names = ['coaster.nc', 'tag.nc', 'triangle.nc'];
+/** Where every cut point of the programs should end up, worked out here and not by the plugin. */
+function expected(l, texts, progs, scales = []) {
+  return l.filter(c => !c.skip).flatMap(c => {
+    const k = c.q >> 2, p = progs[k], u = p.inches ? 25.4 : 1, [cs, sn] = TURNS[c.q & 3], f = scales[k] || 1;
+    return cuts(texts[k]).map(([x, y]) => { const a = (x * u - p.cx) * f, b = (y * u - p.cy) * f; return [(c.x + a * cs - b * sn) / u, (c.y + a * sn + b * cs) / u]; });
+  });
+}
+// The program is written on a 0.001 grid, so points are compared with a little room. Empty when every point of a is one of b.
+function diff(a, b, tol = 0.02) {
+  if (a.length !== b.length) return a.length + ' points, expected ' + b.length;
+  const left = b.slice();
+  for (const [x, y] of a) {
+    const i = left.findIndex(([u, v]) => Math.abs(u - x) <= tol && Math.abs(v - y) <= tol);
+    if (i < 0) return 'unexpected point ' + x + ',' + y;
+    left.splice(i, 1);
+  }
+  return '';
+}
+const tools = g => (g.match(/M6 T\d/g) || []).map(m => m.slice(-1)).join('');
+
+test('several programs: every part is cut once, in the right place, and the job ends once', () => {
+  const l = place([4, 3, 2]);
+  for (const byTool of [true, false, undefined]) {
+    const g = AF.generate(many, l, names, -5, byTool);
+    assert.equal(diff(cuts(g), expected(l, [coaster, tag, triangle], many)), "", 'byTool ' + byTool);
+    assert.equal(g.match(/M30/g).length, 1); assert.match(g, /M30$/);
+    assert.equal(g.match(/\(Part /g).length, 9);
+    assert.match(g, /^\(AutoFit: 9 parts\)\n\(Source: coaster\.nc\)\n\(Source: tag\.nc\)\n\(Source: triangle\.nc\)\n\(Quantities: 4, 3, 2\)\n/);
+  }
+});
+
+test('several programs: parts that are removed, and programs with no part left, are not cut', () => {
+  const l = place([4, 3, 2]); l.filter(c => c.q >> 2 === 2).forEach(c => { c.skip = true; }); l[0].skip = true;
+  const g = AF.generate(many, l, names, -5, true);
+  assert.equal(diff(cuts(g), expected(l, [coaster, tag, triangle], many)), "");
+  assert.doesNotMatch(g, /triangle\.nc/);
+  assert.match(g, /^\(AutoFit: \d parts\)/);
+  // a single program left is written exactly as that program alone
+  const only = place([0, 3, 0]), alone = AF.generate(many[1], only.map(c => Object.assign({}, c, { q: c.q & 3 })), 'tag.nc', -5, true);
+  assert.equal(AF.generate(many, only, names, -5, true), alone);
+});
+
+const withTools = (a, b) => two.replace('M6 T1', 'M6 T@A').replace('M6 T2', 'M6 T@B').replace('@A', a).replace('@B', b);
+test('several programs: a tool they share is changed to once, in an order each program can live with', () => {
+  const texts = [withTools(1, 2), withTools(1, 3)], progs = texts.map(t => read(t));
+  const l = AF.arrange({ shape: new AF.Shape(progs.map(p => p.h), 3), X: 900, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: 2, canRotate: true }, { type: 1, qty: 3, canRotate: true }] });
+  assert.equal(count(l, 0), 2); assert.equal(count(l, 1), 3);
+  const sorted = AF.generate(progs, l, ['a', 'b'], -5, true), byPart = AF.generate(progs, l, ['a', 'b'], -5, false);
+  assert.equal(tools(sorted), '132'); // T1 for both, then B's T3, then A's T2: each program still goes 1 then its other
+  assert.equal(tools(byPart), '1212' + '131313'); // each program as a block, each part finished first
+  for (const g of [sorted, byPart]) {
+    assert.equal(diff(cuts(g), expected(l, texts, progs)), "");
+    assert.equal(g.match(/M30/g).length, 1); assert.match(g, /M30$/);
+  }
+  assert.equal(sorted.match(/S16000 M3/g).length, 4); // four stretches of cutting: A and B with T1, B with T3, A with T2
+  // tools in a different order in the two programs: no common order, so one program after the other
+  const rev = [withTools(1, 2), withTools(2, 1)], rp = rev.map(t => read(t));
+  const r = AF.arrange({ shape: new AF.Shape(rp.map(p => p.h), 3), X: 900, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: 2, canRotate: true }, { type: 1, qty: 2, canRotate: true }] });
+  const g = AF.generate(rp, r, ['a', 'b'], -5, true);
+  assert.equal(tools(g), '1221'); assert.equal(diff(cuts(g), expected(r, rev, rp)), ""); assert.equal(g.match(/M30/g).length, 1);
+  // a program that goes back to a tool it used before can't be merged either
+  const again = [two, two.replace('M30', 'M6 T1\nS16000 M3\nG0 Z15\nG0 X30 Y30\nG0 Z3\nG1 Z-2 F400\nG1 X40\nG0 Z15\nM5\nM30')], ap = again.map(t => read(t));
+  const a = AF.arrange({ shape: new AF.Shape(ap.map(p => p.h), 3), X: 900, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: 2, canRotate: true }, { type: 1, qty: 2, canRotate: true }] });
+  const h = AF.generate(ap, a, ['a', 'b'], -5, true);
+  assert.equal(tools(h), '12' + '121'); assert.equal(diff(cuts(h), expected(a, again, ap)), ""); assert.equal(h.match(/M30/g).length, 1);
+});
+
+test('several programs: one with no tool change is for the tool in the machine, so it goes first', () => {
+  const l = place([2, 2, 0]), g = AF.generate(many, l, names, -5, true);
+  assert.ok(g.indexOf('(tag.nc: 2 parts)') < g.indexOf('(coaster.nc: 2 parts)'), 'tag has no M6, coaster does');
+  assert.equal(diff(cuts(g), expected(l, [coaster, tag, triangle], many)), "");
+  assert.equal(g.match(/M30/g).length, 1); assert.match(g, /M30$/);
+});
+
+test('several programs: inches and millimetres together say which they are', () => {
+  const inchText = 'G20 G90\nG0 Z0.2\nG0 X0 Y0\nG1 Z-0.1 F10\nG1 X1 F60\nY1\nX0\nY0\nG0 Z0.2\nM30';
+  const progs = [read(coaster), read(inchText)], texts = [coaster, inchText];
+  const l = AF.arrange({ shape: new AF.Shape(progs.map(p => p.h), 3), X: 600, Y: 400, bad: [], keep: [], jobs: [{ type: 0, qty: 3, canRotate: true }, { type: 1, qty: 3, canRotate: true }] });
+  const g = AF.generate(progs, l, ['a', 'b'], -5, true);
+  assert.equal(diff(cuts(g), expected(l, texts, progs)), "");
+  assert.ok(/^G21$/m.test(g) && /^G20$/m.test(g));
+  assert.equal(g.match(/M30/g).length, 1);
+  // all one unit: nothing added
+  const pair = [many[0], many[2]], q = AF.arrange({ shape: new AF.Shape(pair.map(p => p.h), 3), X: 600, Y: 400, bad: [], keep: [], jobs: [{ type: 0, qty: 1, canRotate: true }, { type: 1, qty: 1, canRotate: true }] });
+  assert.ok(!/^G2[01]$/m.test(AF.generate(pair, q, ['a', 'b'], -5, true)));
+});
+
+test('programs in different workspaces are not cut together', () => {
+  const prog = ws => 'G21 G90' + (ws ? '\nG' + ws : '') + '\nG0 Z5\nG0 X0 Y0\nG1 Z-1 F100\nG1 X20\nY20\nG0 Z5\nM30';
+  const [a, b, none] = [54, 55, 0].map(ws => read(prog(ws)));
+  assert.equal(a.wcs, 54); assert.equal(none.wcs, null);
+  assert.match(AF.compatible([a, b]), /G54 and G55/);
+  // one that names no workspace runs in whichever is active, and would get the one named before it
+  assert.match(AF.compatible([a, none]), /do not say which/); assert.match(AF.compatible([none, b, a]), /G55 and G54|G54 and G55/);
+  assert.equal(AF.compatible([a, a]), null); assert.equal(AF.compatible([none, none]), null); assert.equal(AF.compatible([a]), null);
+});
+
+// ---------------------------------------------------------------- a part cut a little bigger or smaller
+
+const rounded = `G21 G90 G17
+T3 M6
+S12000 M3
+G0 Z10
+G0 X10 Y10
+G1 Z-3 F300
+G1 X60 F900
+G3 X80 Y30 R20
+G91
+G1 Y30
+G90
+G2 X60 Y80 I-20 J0
+G1 X10
+Y10
+G0 Z10
+M5
+M30`;
+const upright = `G21 G90 G17
+G0 Z5
+G0 X0 Y0
+G1 Z-1 F300
+G1 X30 F900
+G18
+G2 X40 Z-2 I5 K0
+G17
+G1 Y30
+G0 Z5
+M30`;
+const sizeAt = (p, f) => AF.scaled(p, f);
+const flatShape = (p, f, gap = 3, edge = 3) => new AF.Shape(sizeAt(p, f).h, gap, edge);
+
+test('scale: the outline is the toolpath at the new size, plus a bit that stays the size it is', () => {
+  const t = read(tag), c = read(coaster);
+  for (const f of [0.5, 0.9, 1.1, 2]) {
+    const s = sizeAt(t, f);
+    assert.ok(Math.abs(s.w - (100 * f + 6.35)) < 1e-6 && Math.abs(s.d - (60 * f + 6.35)) < 1e-6, `tag at ${f}: ${s.w} x ${s.d}`);
+    assert.ok(Math.abs(sizeAt(c, f).w - (2 * (40.675 * f + 3.175))) < 1e-6);
+  }
+  // a scale of 1 is the program itself
+  assert.strictEqual(sizeAt(t, 1).h, t.h);
+  assert.equal(sizeAt(t, 1).w, t.w);
+  // programs with several bits: just above 1 is the outline there is, so nothing is lost on the way
+  for (const p of [t, c, read(triangle), read(ship), read(rounded), read(two, 1), AF.readProgram(two, tool => (tool === 1 ? 10 : 4), 1)]) {
+    const near = sizeAt(p, 1 + 1e-9).h;
+    p.h.forEach((v, k) => assert.ok(Math.abs(near[k] - v) < 1e-5, `direction ${k}: ${near[k]} against ${v}`));
+  }
+});
+
+test('scale: the G-code is the same part at the new size, in every turn, and only sideways', () => {
+  const texts = [coaster, tag, rounded], progs = texts.map(x => read(x));
+  const l = [0, 1, 2, 3].flatMap((q, i) => progs.map((_, k) => ({ x: 120 + 160 * i, y: 100 + 140 * k, q: 4 * k + q })));
+  for (const scales of [[0.9, 0.9, 0.9], [1.1, 1.1, 1.1], [0.5, 1, 1.25], [1, 1, 1]]) {
+    for (const byTool of [true, false]) {
+      const g = AF.generate(progs, l, ['coaster', 'tag', 'rounded'], -5, byTool, scales), plain = AF.generate(progs, l, ['coaster', 'tag', 'rounded'], -5, byTool);
+      // every point where it should be, and the arcs still arcs (cuts() checks their radii)
+      assert.equal(diff(cuts(g), expected(l, texts, progs, scales)), '', `scales ${scales} byTool ${byTool}`);
+      // depths, feeds and speeds are what they were
+      const sideways = s => (s.match(/[ZFS]-?[\d.]+/g) || []).join(' ');
+      assert.equal(sideways(g), sideways(plain), `scales ${scales}`);
+      assert.equal(g.match(/\(Part /g).length, 12);
+    }
+  }
+  // an arc given by its radius has its radius scaled too
+  const g = AF.generate([progs[2]], [{ x: 100, y: 100, q: 0 }], 'r', -5, true, [1.1]);
+  assert.match(g, /G3 X\S+ Y\S+ R22(\s|$)/);
+  assert.match(AF.generate([progs[2]], [{ x: 100, y: 100, q: 1 }], 'r', -5, true, [0.5]), /G3 X\S+ Y\S+ R10(\s|$)/);
+});
+
+test('scale: 100 per cent is exactly what it was, and the header says so only when it is not', () => {
+  const [c, t, r] = [coaster, tag, rounded].map(x => read(x)), l = place([2, 2, 0]);
+  const plain = AF.generate(many, l, names, -5, true);
+  assert.equal(AF.generate(many, l, names, -5, true, [1, 1, 1]), plain);
+  assert.equal(AF.generate(many, l, names, -5, true, undefined), plain);
+  assert.doesNotMatch(plain, /Scales/);
+  // listed in the order of the sources, for the programs that are cut
+  const g = AF.generate(many, place([4, 0, 2]), names, -5, true, [0.9, 0.5, 1.255]);
+  assert.match(g, /^\(AutoFit: 6 parts\)\n\(Source: coaster\.nc\)\n\(Source: triangle\.nc\)\n\(Quantities: 4, 2\)\n\(Scales: 90, 125\.5\)\n/);
+  assert.match(AF.generate(t, [{ x: 80, y: 80, q: 0 }], 'tag.nc', -5, true, [0.95]), /^\(AutoFit: 1 part\)\n\(Source: tag\.nc\)\n\(Scales: 95\)\n/);
+  // a scale that is not a size means no scaling
+  assert.equal(AF.generate([c], [{ x: 80, y: 80, q: 0 }], 'a', -5, true, [0]), AF.generate([c], [{ x: 80, y: 80, q: 0 }], 'a', -5, true));
+});
+
+test('scale: a program with arcs that are not flat is not scaled', () => {
+  const p = read(upright);
+  assert.equal(p.canScale, false); assert.equal(p.canRotate, false);
+  assert.strictEqual(sizeAt(p, 0.9).h, p.h);
+  const part = [{ x: 80, y: 80, q: 0 }];
+  assert.equal(AF.generate(p, part, 'u', -5, true, [0.9]), AF.generate(p, part, 'u', -5, true));
+  assert.equal(read(coaster).canScale, true);
+});
+
+test('scale: a little smaller can fit more, a little bigger fewer, and the parts never touch', () => {
+  const c = read(coaster);
+  const n = f => AF.arrange({ shape: flatShape(c, f), X: 600, Y: 400, bad: [], keep: [], canRotate: c.canRotate });
+  const [small, plain, big] = [0.8, 1, 1.25].map(f => n(f).length);
+  assert.ok(small > plain && plain > big, `${small} ${plain} ${big}`);
+  // at the new size the parts are as far apart as asked, and inside the margin
+  for (const f of [0.8, 1.25]) {
+    const l = n(f), progs = [{ h: sizeAt(c, f).h }];
+    let touching = 0;
+    for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) {
+      const P = outlineOf(l[i], progs), Q = outlineOf(l[j], progs);
+      let apart = false;
+      for (let d = 0; d < 512 && !apart; d++) { const ux = Math.cos(d * Math.PI / 256), uy = Math.sin(d * Math.PI / 256), dot = v => v[0] * ux + v[1] * uy; apart = Math.min(...P.map(dot)) - Math.max(...Q.map(dot)) >= 2.99; }
+      if (!apart) touching++;
+    }
+    assert.equal(touching, 0, `scale ${f}`);
+    l.forEach(a => outlineOf(a, progs).forEach(([x, y]) => assert.ok(x >= 2.99 && y >= 2.99 && x <= 597.01 && y <= 397.01)));
+  }
+});
+
+test('scale: parts of different sizes share the board, each at its own size', () => {
+  const shape = new AF.Shape(many.map((p, k) => sizeAt(p, [0.8, 1, 1.2][k]).h), 3, 3);
+  const l = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: jobsFor([4, 3, 2]) });
+  many.forEach((_, t) => assert.equal(count(l, t), [4, 3, 2][t]));
+  const progs = many.map((p, k) => ({ h: sizeAt(p, [0.8, 1, 1.2][k]).h }));
+  for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) {
+    const P = outlineOf(l[i], progs), Q = outlineOf(l[j], progs);
+    let apart = false;
+    for (let d = 0; d < 512 && !apart; d++) { const ux = Math.cos(d * Math.PI / 256), uy = Math.sin(d * Math.PI / 256), dot = v => v[0] * ux + v[1] * uy; apart = Math.min(...P.map(dot)) - Math.max(...Q.map(dot)) >= 2.99; }
+    assert.ok(apart, `parts ${i} and ${j} touch`);
+  }
+  const g = AF.generate(many, l, names, -5, true, [0.8, 1, 1.2]);
+  assert.equal(diff(cuts(g), expected(l, [coaster, tag, triangle], many, [0.8, 1, 1.2])), '');
+});
+
+// ---------------------------------------------------------------- laser mode: no bit width, only the gap
+
+/** How far apart two outlines are: the best direction to put a line between them, as a distance. Negative when they overlap. */
+function separation(P, Q) {
+  let best = -Infinity;
+  // the directions the packing works in, and many more between them
+  for (let d = 0; d < 784; d++) {
+    const ang = d < 64 ? d * Math.PI / 32 : (d - 64) * Math.PI / 360, ux = Math.cos(ang), uy = Math.sin(ang), dot = v => v[0] * ux + v[1] * uy;
+    best = Math.max(best, Math.min(...P.map(dot)) - Math.max(...Q.map(dot)), Math.min(...Q.map(dot)) - Math.max(...P.map(dot)));
+  }
+  return best;
+}
+const laserBoard = (p, gap, edge, X, Y, f = 1) => {
+  const h = AF.scaled(p, f, true).h, l = AF.arrange({ shape: new AF.Shape(h, gap, edge), X, Y, bad: [], keep: [], canRotate: p.canRotate });
+  return { l, outs: l.map(c => outlineOf(c, [{ h }])) };
+};
+
+test('laser: the outline is the toolpath itself, with no bit added', () => {
+  const t = read(tag), c = read(coaster);
+  const a = AF.scaled(t, 1, true), b = AF.scaled(t, 0.9, true);
+  assert.ok(Math.abs(a.w - 100) < 1e-6 && Math.abs(a.d - 60) < 1e-6, `${a.w} x ${a.d}`);
+  assert.ok(Math.abs(b.w - 90) < 1e-6 && Math.abs(b.d - 54) < 1e-6, `${b.w} x ${b.d}`);
+  assert.ok(Math.abs(AF.scaled(c, 1, true).w - 81.35) < 1e-6);
+  // the bit size does not matter to it
+  const fat = AF.readProgram(tag, () => 20, 1), thin = AF.readProgram(tag, () => 1, 1);
+  assert.equal(AF.scaled(fat, 1, true).w, AF.scaled(thin, 1, true).w);
+  // and the programs that cannot be scaled have no bit in it either
+  const p = read(upright);
+  assert.ok(Math.abs(p.w - AF.scaled(p, 1, true).w - 6.35) < 1e-6);
+  // without laser mode nothing changed
+  assert.strictEqual(AF.scaled(t, 1, false).h, t.h); assert.strictEqual(AF.scaled(t, 1).h, t.h);
+  assert.ok(Math.abs(AF.scaled(t, 0.9).w - 96.35) < 1e-6);
+});
+
+test('laser: parts with no gap touch, and never overlap', () => {
+  const t = read(tag);
+  // two by two exactly fill 200 x 120; with the bit's width counted, not even two in a row fit
+  const { l, outs } = laserBoard(t, 0, 0, 200, 120);
+  assert.equal(l.length, 4, String(l.length));
+  assert.equal(fit(t, 200, 120).length < 4, true);
+  let touching = 0;
+  for (let i = 0; i < outs.length; i++) for (let j = 0; j < i; j++) {
+    const s = separation(outs[i], outs[j]);
+    assert.ok(s >= -0.001, `parts ${i} and ${j} overlap by ${-s}`);
+    if (s < 0.001) touching++;
+  }
+  assert.ok(touching >= 4, `${touching} pairs touch`);
+  // the outermost cuts are at the edge of the material
+  outs.forEach(o => o.forEach(([x, y]) => assert.ok(x >= -0.001 && y >= -0.001 && x <= 200.001 && y <= 120.001)));
+  assert.ok(Math.min(...outs.flat().map(p => p[0])) < 0.001 && Math.max(...outs.flat().map(p => p[0])) > 199.999);
+});
+
+test('laser: the gap is the only room between parts, and the edge the only room at the sides', () => {
+  const c = read(coaster);
+  for (const [gap, edge] of [[0, 0], [2, 0], [0, 5], [3, 3]]) {
+    const { l, outs } = laserBoard(c, gap, edge, 600, 400);
+    let closest = Infinity;
+    for (let i = 0; i < outs.length; i++) for (let j = 0; j < i; j++) closest = Math.min(closest, separation(outs[i], outs[j]));
+    assert.ok(closest >= gap - 0.001, `gap ${gap}: parts ${closest} apart`);
+    assert.ok(closest <= gap + 0.05, `gap ${gap}: nearest parts are ${closest} apart`);
+    const xs = outs.flat().map(p => p[0]), ys = outs.flat().map(p => p[1]);
+    assert.ok(Math.min(...xs) >= edge - 0.001 && Math.max(...xs) <= 600 - edge + 0.001 && Math.min(...ys) >= edge - 0.001 && Math.max(...ys) <= 400 - edge + 0.001);
+    assert.ok(l.length > 0);
+  }
+  // more fit than with the bit's width counted, and fewer as the gap grows
+  const withBit = fit(c, 600, 400).length, bare = laserBoard(c, 3, 3, 600, 400).l.length, tight = laserBoard(c, 0, 0, 600, 400).l.length;
+  assert.ok(bare > withBit, `${bare} against ${withBit}`);
+  assert.ok(tight >= bare, `${tight} against ${bare}`);
+  assert.ok(laserBoard(c, 20, 3, 600, 400).l.length < bare);
+});
+
+test('laser: several parts, each at its own size, and the G-code is not changed by it', () => {
+  const sizes = [0.9, 1, 1.1], h = many.map((p, k) => AF.scaled(p, sizes[k], true).h);
+  const l = AF.arrange({ shape: new AF.Shape(h, 0, 0), X: 600, Y: 400, bad: [], keep: [], jobs: jobsFor([5, 4, 3]) });
+  many.forEach((_, t) => assert.equal(count(l, t), [5, 4, 3][t]));
+  const progs = h.map(x => ({ h: x }));
+  for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) assert.ok(separation(outlineOf(l[i], progs), outlineOf(l[j], progs)) >= -0.001, `parts ${i} and ${j}`);
+  // laser mode only decides where the parts go: the program for them is made the same way
+  const g = AF.generate(many, l, names, -5, true, sizes);
+  assert.equal(diff(cuts(g), expected(l, [coaster, tag, triangle], many, sizes)), '');
+});
+
+// A laser is focused once, before the first cut: Z must not move between the parts.
+const laserFocus = `G21 G90
+G0 Z-1.5
+M3 S800
+G0 X0 Y0
+G1 X40 F1500
+Y30
+X0
+Y0
+M5
+G0 Z5
+M30`;
+const laserFlat = `G21 G90
+M4 S800
+G0 X0 Y0
+G1 X40 F1500
+Y30
+X0
+Y0
+M5
+M30`;
+const threeParts = [{ x: 50, y: 50, q: 0 }, { x: 120, y: 50, q: 0 }, { x: 50, y: 120, q: 0 }];
+const zMoves = lines => lines.filter(l => /\bZ[-\d.]/.test(l.replace(/\([^)]*\)/g, '')) || /G53/.test(l));
+
+test('laser: Z does not change between the parts, only after the last one', () => {
+  for (const [src, lift] of [[laserFocus, 'G0 Z5'], [laserFlat, 'G53 G0 Z-5']]) {
+    const p = read(src), on = AF.generate(p, threeParts, 'a', -5, true, undefined, true), off = AF.generate(p, threeParts, 'a', -5, true).split('\n');
+    const g = on.split('\n'), first = g.findIndex(l => /^\(Part 1 /.test(l)), last = g.findIndex(l => /^\(Part 3 /.test(l));
+    assert.equal(g.filter(l => /^\(Part /.test(l)).length, 3);
+    // from the start of the first part to the start of the last one, nothing moves in Z
+    assert.deepEqual(zMoves(g.slice(first, last)), [], src.slice(0, 20));
+    // the one lift that is left comes after the last part, before the program ends
+    const at = g.indexOf(lift, last);
+    assert.ok(at > last, 'the head goes up after the last part');
+    assert.equal(g.filter((l, i) => i > first && l === lift && i < at).length, 0);
+    assert.match(on, /M30$/);
+    // the program is the same otherwise: the same cuts in the same places
+    assert.equal(g.filter(l => /[XY]-?\d/.test(l) && !/^\(/.test(l)).join('|'), off.filter(l => /[XY]-?\d/.test(l) && !/^\(/.test(l)).join('|'));
+    // without laser mode, the head still goes up after every part
+    assert.equal(off.filter(l => l === lift).length - g.filter(l => l === lift).length, 2, 'two lifts between parts left out');
+    assert.ok(!off.some(l => /Laser/.test(l)) && g.some(l => /^\(Laser/.test(l)));
+  }
+});
+
+test('laser: several programs, Z is not changed between them either', () => {
+  const progs = [read(laserFocus), read(laserFlat)], l = [{ x: 50, y: 50, q: 0 }, { x: 120, y: 50, q: 4 }, { x: 50, y: 120, q: 0 }, { x: 120, y: 120, q: 4 }];
+  for (const byTool of [true, false]) {
+    const g = AF.generate(progs, l, ['a', 'b'], -5, byTool, undefined, true).split('\n'), first = g.findIndex(l => /^\(Part /.test(l));
+    const last = g.length - 1 - g.slice().reverse().findIndex(l => /^\(Part /.test(l));
+    assert.deepEqual(zMoves(g.slice(first, last)).filter(l => /^G53/.test(l)), [], `${byTool}: no lift to the safe height between parts`);
+    assert.equal(g.filter(l => /^\(Part /.test(l)).length, 4);
+    assert.match(g[g.length - 1], /M30$/);
+  }
+});
+
+const laserTwo = `G21 G90 G17
+M6 T1
+M3 S800
+G0 Z-1.5
+G0 X20 Y20
+G1 X40 F900
+M5
+M6 T2
+M3 S400
+G0 Z-1.0
+G0 X0 Y0
+G1 X80 F900
+Y50
+X0
+Y0
+M5
+M30`;
+
+test('laser: a lift in front of a tool change stays', () => {
+  const p = read(laserTwo), l = [{ x: 60, y: 60, q: 0 }, { x: 200, y: 60, q: 0 }, { x: 320, y: 60, q: 0 }];
+  const lifts = g => g.split('\n').filter(x => x === 'G53 G0 Z-5').length;
+  // tool by tool: the lifts between parts of the same tool go, the ones before another tool stay
+  const plain = AF.generate(p, l, 'a', -5, true), laser = AF.generate(p, l, 'a', -5, true, undefined, true);
+  assert.equal(lifts(plain), 6); assert.equal(lifts(laser), 2, `${lifts(laser)} lifts`);
+  // part by part, every part ends in front of a tool change, or is the last
+  assert.equal(lifts(AF.generate(p, l, 'a', -5, false, undefined, true)), 6);
+  assert.equal(AF.generate(p, l, 'a', -5, true, undefined, false), plain);
+  assert.equal(AF.generate(p, l, 'a', -5, true, undefined, undefined), plain);
+});
+
+test('laser: a program that plunges for every part keeps its lifts', () => {
+  // each part brings Z down itself, so the head has to be lifted to travel to the next one
+  for (const [src, label] of [[two, 'two tools'], [tag, 'tag'], [coaster, 'coaster']]) {
+    const p = read(src), l = [{ x: 60, y: 60, q: 0 }, { x: 200, y: 60, q: 0 }, { x: 320, y: 60, q: 0 }];
+    for (const byTool of [true, false]) assert.equal(AF.generate(p, l, 'a', -5, byTool, undefined, true), AF.generate(p, l, 'a', -5, byTool), `${label}, byTool ${byTool}`);
+  }
+});
+
+// ---------------------------------------------------------------- numbering from the lower right to the upper left, and omitted parts
+
+test('numbers go from the lower right to the upper left, row by row', () => {
+  const p = read(laserFlat);
+  // two rows of three, given in no order, the second row a little uneven
+  const at = [[120, 120], [50, 50], [190, 52], [50, 121], [190, 119], [120, 49]];
+  const parts = at.map(([x, y]) => ({ x, y, q: 0 }));
+  const n = AF.number([p], parts, []);
+  assert.deepEqual(n.no, [5, 3, 1, 6, 4, 2]);
+  assert.deepEqual(n.nth, n.no);
+  assert.equal(n.total, 6); assert.deepEqual(n.of, [6]);
+  // a part turned a quarter is as deep as the program is wide, and the rows are still found
+  const turned = AF.number([p], parts.map((c, i) => i === 0 ? { ...c, q: 1 } : c), []);
+  assert.deepEqual(turned.no, n.no);
+});
+
+test('numbers: each program has its own, and they follow the same order', () => {
+  const progs = [read(laserFlat), read(laserFocus)];
+  const parts = [{ x: 50, y: 50, q: 0 }, { x: 120, y: 50, q: 4 }, { x: 190, y: 50, q: 0 }, { x: 50, y: 120, q: 4 }, { x: 120, y: 120, q: 0 }, { x: 190, y: 120, q: 4 }];
+  const n = AF.number(progs, parts, []);
+  assert.deepEqual(n.no, [3, 2, 1, 6, 5, 4]);
+  // within a program, in the same order: the first of each is the one nearest the lower right
+  assert.deepEqual(n.nth, [2, 1, 1, 3, 3, 2]);
+  assert.deepEqual(n.of, [3, 3]);
+});
+
+test('omitting a part keeps its place and its number, and the program leaves it out', () => {
+  const p = read(laserFlat), grid = [[50, 50], [120, 50], [190, 50], [50, 120], [120, 120], [190, 120]];
+  const parts = grid.map(([x, y]) => ({ x, y, q: 0 }));
+  parts[1].skip = true; // the second from the right in the bottom row: number 2
+  const g = AF.generate(p, parts, 'a', -5, true).split('\n');
+  const labels = g.filter(l => /^\(Part /.test(l));
+  assert.equal(labels.length, 5);
+  // positions give the numbers; the one that is left out leaves a gap
+  const said = labels.map(l => +l.match(/^\(Part (\d+) of (\d+)\)$/)[1]).sort((a, b) => a - b);
+  assert.deepEqual(said, [1, 3, 4, 5, 6]);
+  labels.forEach(l => assert.match(l, /of 6\)$/));
+  // the part at (120, 50) is not cut, and the others are where they were
+  const xs = g.filter(l => /^G0 X/.test(l)).map(l => l.match(/X(-?[\d.]+) Y(-?[\d.]+)/).slice(1).map(Number));
+  assert.equal(xs.length, 5);
+  assert.ok(!xs.some(([x, y]) => Math.abs(x - 100) < 5 && Math.abs(y - 35) < 5), 'the omitted one is cut');
+  assert.ok(xs.some(([x, y]) => Math.abs(x - 30) < 5 && Math.abs(y - 35) < 5));
+  // several programs, each as it would be cut alone: the numbers of each are its own, with its own count
+  const progs = [p, read(laserFocus)], mixed = parts.map((c, i) => ({ ...c, q: i % 2 ? 4 : 0, skip: i === 1 }));
+  const h = AF.generate(progs, mixed, ['a', 'b'], -5, true), [first, second] = h.split('(b: 2 parts)');
+  const nums = t => t.match(/\(Part (\d) of 3\)/g).map(l => +l.match(/\d/)[0]).sort();
+  assert.deepEqual(nums(first), [1, 2, 3]);
+  assert.deepEqual(nums(second), [2, 3]);
+  // nothing omitted: as before, 1 to n
+  const all = AF.generate(p, grid.map(([x, y]) => ({ x, y, q: 0 })), 'a', -5, true);
+  assert.deepEqual(all.match(/\(Part \d of 6\)/g).map(l => +l.match(/\d/)[0]).sort(), [1, 2, 3, 4, 5, 6]);
+});
+
+// ---------------------------------------------------------------- several parts on Fill, and a count of 0
+
+const fills = qty => many.map((p, type) => ({ type, qty: qty[type], canRotate: p.canRotate }));
+
+test('fill: parts that are all on Fill get the same number each', () => {
+  for (const which of [[0, 1], [0, 2], [1, 2], [0, 1, 2]]) {
+    const qty = [0, 0, 0].map((_, t) => which.includes(t) ? Infinity : 0);
+    const l = AF.arrange({ shape: manyShape(), X: 600, Y: 400, bad: [], keep: [], jobs: fills(qty), budget: 80 });
+    const n = which.map(t => count(l, t));
+    assert.ok(n[0] > 0, `${which}: nothing placed`);
+    n.forEach(c => assert.equal(c, n[0], `${which}: ${n.join('/')}`));
+    for (const t of [0, 1, 2]) if (!which.includes(t)) assert.equal(count(l, t), 0);
+  }
+});
+
+test('fill: counted parts are placed first and the parts on Fill share what is left', () => {
+  const l = AF.arrange({ shape: manyShape(), X: 600, Y: 400, bad: [], keep: [], jobs: fills([4, Infinity, Infinity]), budget: 80 });
+  assert.equal(count(l, 0), 4);
+  assert.ok(count(l, 1) > 0 && count(l, 1) === count(l, 2), `${count(l, 1)} and ${count(l, 2)}`);
+  const progs = many.map(p => ({ h: p.h })), outs = l.map(c => outlineOf(c, progs));
+  for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) assert.ok(separation(outs[i], outs[j]) >= 3 - 0.001, `parts ${i} and ${j}`);
+});
+
+test('fill: a part that does not fit even once is left out, and the others carry on', () => {
+  // a bar 500 long can't lie on material 300 by 200, in any turn
+  const bar = read('G21 G90\nG0 X0 Y0 Z5\nG1 Z-3 F300\nG1 X500 Y0\nX500 Y40\nX0 Y40\nX0 Y0\nG0 Z5\nM30');
+  const shape = new AF.Shape([many[1].h, bar.h, many[2].h], 3, 3), job = (type, qty) => ({ type, qty, canRotate: true });
+  const run = jobs => AF.arrange({ shape, X: 300, Y: 200, bad: [], keep: [], jobs, budget: 80 });
+  const alone = run([job(0, 0), job(1, 0), job(2, Infinity)]).length, shared = run([job(0, Infinity), job(1, Infinity), job(2, Infinity)]);
+  assert.ok(alone > 0);
+  assert.equal(count(shared, 1), 0, 'the bar is left out');
+  assert.ok(count(shared, 0) > 0 && count(shared, 0) === count(shared, 2), `${count(shared, 0)} and ${count(shared, 2)}`);
+});
+
+test('fill: one part on Fill is the same as it always was', () => {
+  const a = AF.arrange({ shape: manyShape(), X: 400, Y: 300, bad: [], keep: [], jobs: fills([2, Infinity, 0]) });
+  assert.equal(count(a, 0), 2);
+  assert.ok(count(a, 1) > 0);
+  assert.equal(count(a, 2), 0);
+});
+
+test('a count of 0 keeps the part in the list but cuts none of it', () => {
+  const l = place([0, 3, 0]);
+  assert.equal(count(l, 0), 0);
+  assert.equal(count(l, 1), 3);
+  assert.equal(count(l, 2), 0);
+  assert.equal(place([0, 0, 0]).length, 0);
+  // the program for it leaves the part out
+  const g = AF.generate(many, l, names, -5, true);
+  assert.ok(!/coaster\.nc/.test(g) && /tag\.nc/.test(g), g.split('\n').slice(0, 6).join(' | '));
+});
+
+// ---------------------------------------------------------------- fewer parts than fit keep the layout of the most that fit
+
+const same = (a, b) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && a.q === b.q;
+const within = (l, of) => l.every(p => of.some(o => same(p, o)));
+
+test('a lower count is cut out of the layout of the most that fit, nothing moves', () => {
+  for (const [t, X, Y] of [[0, 600, 400], [1, 500, 330], [2, 600, 400]]) {
+    const shape = manyShape(), run = qty => AF.arrange({ shape, X, Y, bad: [], keep: [], jobs: [{ type: t, qty, canRotate: many[t].canRotate }], budget: 80 });
+    const most = run(Infinity), n = most.length;
+    assert.ok(n > 8, `part ${t}: ${n}`);
+    for (const qty of [n - 1, n - 3, Math.ceil(n / 2), 3, 1]) {
+      const l = run(qty);
+      assert.equal(l.length, qty, `part ${t}, ${qty} asked`);
+      assert.ok(within(l, most), `part ${t}: ${qty} parts are not all in the layout of ${n}`);
+    }
+    // and each count less is the one before, with one part out
+    let before = most;
+    for (let qty = n - 1; qty >= n - 6; qty--) { const l = run(qty); assert.ok(within(l, before), `part ${t}: ${qty} against ${qty + 1}`); before = l; }
+  }
+});
+
+test('a lower count is the same layout on a board with a bad area, and with nested outlines', () => {
+  const bad = [{ x: 200, y: 150, r: 25 }];
+  const shape = manyShape(), run = (qty, b) => AF.arrange({ shape, X: 600, Y: 400, bad: b, keep: [], jobs: [{ type: 0, qty, canRotate: true }], budget: 80 });
+  const most = run(Infinity, bad);
+  assert.ok(within(run(most.length - 4, bad), most));
+  // the bad area is another board: its own layout, which is not held to the other
+  assert.ok(run(Infinity, []).length >= most.length);
+  const nest = read(outline(L)), shapeN = new AF.Shape([nest.h], 2, 2, [nest.nest]);
+  assert.ok(nest.nest, 'the L can be nested');
+  const runN = qty => AF.arrange({ shape: shapeN, X: 500, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty, canRotate: true }], budget: 80 });
+  const mostN = runN(Infinity);
+  for (const qty of [mostN.length - 1, mostN.length - 5, 4]) assert.ok(within(runN(qty), mostN), `nested: ${qty}`);
+});
+
+test('several parts: the counted ones are cut out of the layout of all of them on Fill', () => {
+  const shape = manyShape(), run = qty => AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills(qty), budget: 80 });
+  const most = run([Infinity, Infinity, Infinity]), k = count(most, 0);
+  assert.ok(k > 1 && count(most, 1) === k && count(most, 2) === k, `${count(most, 0)}/${count(most, 1)}/${count(most, 2)}`);
+  const l = run([k, 1, Infinity]);
+  assert.equal(count(l, 0), k);
+  assert.equal(count(l, 1), 1);
+  assert.ok(count(l, 2) >= k, 'the part on Fill keeps its parts');
+  // the counted parts stand on places of that layout, and the part on Fill has not lost any of its own
+  const place = (p, of) => of.some(o => Math.abs(o.x - p.x) < 1e-6 && Math.abs(o.y - p.y) < 1e-6);
+  assert.ok(l.filter(p => p.q >> 2 < 2).every(p => place(p, most)), 'the counted parts are on places of the layout');
+  assert.ok(most.filter(p => p.q >> 2 === 2).every(p => l.some(o => same(p, o))), 'the parts on Fill have not moved');
+  // a part set to 0 is not in the layout it is cut out of: the others fill the room it would have had
+  const without = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills([0, 3, Infinity]), budget: 80 });
+  assert.equal(count(without, 0), 0);
+  assert.equal(count(without, 1), 3);
+  assert.ok(count(without, 2) > k, `${count(without, 2)} against ${k}`);
+});
+
+test('removing parts leaves the room that comes free in one piece, along an edge of the material', () => {
+  // three programs of the same size, so that any of them can take the place of any other
+  const box = () => read(outline([[0, 0], [40, 0], [40, 30], [0, 30]])), boxes = [box(), box(), box()];
+  const shape = new AF.Shape(boxes.map(x => x.h), 2, 2), job = qty => boxes.map((x, type) => ({ type, qty: qty[type], canRotate: x.canRotate }));
+  const run = qty => AF.arrange({ shape, X: 300, Y: 200, bad: [], keep: [], jobs: job(qty), budget: 80 });
+  const most = run([Infinity, Infinity, Infinity]), k = count(most, 0);
+  assert.ok(k >= 8, `${k} of each`);
+  // the room is free from one side or from one corner (a block of parts in the corner leaves it as one L)
+  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]].concat([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [a / Math.SQRT2, b / Math.SQRT2]));
+  for (const qty of [[1, 2, 2], [k, 1, k], [2, k, 3], [0, k, k], [k - 1, k, k]]) {
+    const l = run(qty), empty = most.filter(o => !l.some(p => Math.abs(p.x - o.x) < 1e-6 && Math.abs(p.y - o.y) < 1e-6));
+    qty.forEach((n, t) => assert.equal(count(l, t), n, `${qty}: part ${t}`));
+    assert.ok(empty.length > 0);
+    // every part that is left lies before the empty places, seen from one side or corner, and the empty places reach the far end
+    const ok = dirs.some(([ux, uy]) => {
+      const at = p => p.x * ux + p.y * uy, cut = Math.min(...empty.map(at));
+      return l.every(p => at(p) <= cut + 1e-6) && Math.max(...empty.map(at)) === Math.max(...most.map(at));
+    });
+    assert.ok(ok, `${qty}: the room that is free is not in one piece along an edge`);
+  }
+  // one more removed leaves the room where it was
+  const first = run([k, k, k - 2]), second = run([k, k, k - 3]);
+  assert.ok(second.every(p => first.some(o => Math.abs(p.x - o.x) < 1e-6 && Math.abs(p.y - o.y) < 1e-6)));
+});
+
+test('more of a part than the layout of the most holds: the counted part is laid first', () => {
+  const shape = manyShape(), most = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills([Infinity, Infinity, Infinity]), budget: 80 }), k = count(most, 0);
+  const l = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills([k + 3, Infinity, Infinity]), budget: 80 });
+  assert.equal(count(l, 0), k + 3);
+  assert.ok(count(l, 1) > 0 && count(l, 1) === count(l, 2));
+});
+
+test('parts the operator placed stay, and removed ones count towards the number asked for', () => {
+  const shape = manyShape(), run = (qty, keep) => AF.arrange({ shape, X: 600, Y: 400, bad: [], keep, jobs: [{ type: 0, qty, canRotate: true }], budget: 80 });
+  const most = run(Infinity, []), n = most.length;
+  const gone = Object.assign({}, most[0], { fixed: true, skip: true }), held = Object.assign({}, most[1], { fixed: true });
+  const l = run(n - 2, [gone, held]);
+  assert.ok(l.includes(gone) && l.includes(held), 'the same parts come back');
+  assert.equal(l.length, n - 2, 'the removed one is one of those asked for');
+  assert.equal(l.filter(p => !p.skip).length, n - 3);
+  assert.ok(within(l, most));
+});
+
+// ---------------------------------------------------------------- nesting
+
+const outline = pts => [['G21 G90', 'T1 M6', 'G0 X' + pts[0][0] + ' Y' + pts[0][1] + ' Z5', 'G1 Z-3 F300'], pts.slice(1).map(p => 'G1 X' + p[0] + ' Y' + p[1]), ['G1 X' + pts[0][0] + ' Y' + pts[0][1], 'G0 Z5', 'M30']].flat().join('\n');
+const L = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60]];
+const C = [[0, 0], [50, 0], [50, 15], [15, 15], [15, 45], [50, 45], [50, 60], [0, 60]];
+const BOX = [[0, 0], [40, 0], [40, 30], [0, 30]];
+
+const rot = (v, a) => [[v.x, v.y], [-v.y, v.x], [-v.x, -v.y], [v.y, -v.x]][a];
+function pieceRows(prog, laser, c, scale = 1) {
+  const n = AF.scaled(prog, scale, laser).nest;
+  return n.pieces.map(pc => ({ v: pc.p.map(v => rot(v, c.q & 3)).map(v => [v[0] + c.x, v[1] + c.y]), r: pc.r }));
+}
+function segDistance(p, a, b) {
+  const ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey, t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey);
+}
+/** How far apart two convex pieces are (negative: how far they overlap along their best axis), counted here and not by the plugin. */
+function pieceGap(A, B) {
+  let best = -Infinity;
+  for (const [P, Q] of [[A, B], [B, A]]) for (let i = 0; i < P.length; i++) {
+    const a = P[i], b = P[(i + 1) % P.length], ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey), nx = ey / l, ny = -ex / l;
+    best = Math.max(best, Math.min(...Q.map(v => v[0] * nx + v[1] * ny)) - Math.max(...P.map(v => v[0] * nx + v[1] * ny)));
+  }
+  if (best <= 0) return best;
+  let d = Infinity;
+  for (const [P, Q] of [[A, B], [B, A]]) for (const p of P) for (let i = 0; i < Q.length; i++) d = Math.min(d, segDistance(p, Q[i], Q[(i + 1) % Q.length]));
+  return d;
+}
+/** Smallest gap between any two parts, from their pieces and the bit's radius. */
+function tightest(l, progs, laser, scales = []) {
+  const rows = l.map(c => pieceRows(progs[c.q >> 2], laser, c, scales[c.q >> 2] || 1));
+  let low = Infinity;
+  for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) for (const a of rows[i]) for (const b of rows[j]) low = Math.min(low, pieceGap(a.v, b.v) - a.r - b.r);
+  return low;
+}
+const nestedBoard = (progs, laser, gap, X, Y, jobs, nest = true) => {
+  const fits = progs.map(p => AF.scaled(p, 1, laser));
+  const shape = new AF.Shape(fits.map(f => f.h), gap, 3, nest ? fits.map(f => f.nest) : undefined);
+  return AF.arrange({ shape, X, Y, bad: [], keep: [], jobs: jobs || progs.map((p, type) => ({ type, qty: Infinity, canRotate: p.canRotate })), budget: 120 });
+};
+
+test('nest: a program with a hollow outline is cut into convex pieces, one that is convex is not', () => {
+  const l = read(outline(L)), c = read(outline(C)), box = read(outline(BOX));
+  assert.equal(l.nest.pieces.length, 2);
+  assert.equal(c.nest.pieces.length, 3);
+  assert.equal(box.nest, null);
+  assert.equal(read(coaster).nest, null);
+  // the pieces have the area of the outline, and lie inside the hull
+  const area = P => Math.abs(P.reduce((s, p, i) => s + (p.x * P[(i + 1) % P.length].y - P[(i + 1) % P.length].x * p.y), 0)) / 2;
+  assert.ok(Math.abs(l.nest.pieces.reduce((s, q) => s + area(q.p), 0) - 2000) < 0.01);
+  assert.ok(Math.abs(c.nest.pieces.reduce((s, q) => s + area(q.p), 0) - 1950) < 0.01);
+  // laser: no bit on the pieces; with a bit: its radius
+  assert.ok(AF.scaled(l, 1, true).nest.pieces.every(q => q.r === 0));
+  assert.ok(AF.scaled(l, 1, false).nest.pieces.every(q => q.r === 3.175));
+  // at another size the pieces scale with the toolpath
+  const big = AF.scaled(l, 1.5, true).nest.pieces.reduce((s, q) => s + area(q.p), 0);
+  assert.ok(Math.abs(big - 4500) < 0.01);
+});
+
+test('nest: a part lies in the hollow of the next, touching, and not when it would overlap', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, true), shape = new AF.Shape([f.h], 0, 0, [f.nest]);
+  assert.equal(shape.apart(0, 0, 20, 20), false, 'the outlines overlap');
+  assert.equal(shape.clear(0, 0, 20, 20), true, 'in the corner of the other L');
+  assert.equal(shape.clear(0, 0, 19, 20), false);
+  assert.equal(shape.clear(0, 0, 20, 19), false);
+  assert.equal(shape.clear(0, 0, 21, 21), true);
+  assert.equal(shape.clear(0, 0, 0, 0), false);
+  // a gap is kept between the pieces, measured straight, so a corner may be a little closer than the sides
+  const spaced = new AF.Shape([f.h], 3, 0, [f.nest]);
+  assert.equal(spaced.clear(0, 0, 23, 23), true);
+  assert.equal(spaced.clear(0, 0, 22, 22), false);
+  // with the bit counted, its width is on both
+  const bit = AF.scaled(l, 1, false), wide = new AF.Shape([bit.h], 0, 0, [bit.nest]);
+  assert.equal(wide.clear(0, 0, 26.35, 26.35), true);
+  assert.equal(wide.clear(0, 0, 24, 24), false);
+  // without the nested outlines nothing changes
+  const plain = new AF.Shape([f.h], 0, 0);
+  assert.equal(plain.clear(0, 0, 20, 20), plain.apart(0, 0, 20, 20));
+});
+
+test('nest: more hollow parts fit, they never overlap, and they touch when the gap is 0', () => {
+  const l = read(outline(L)), c = read(outline(C));
+  for (const [p, laser, gap] of [[l, true, 0], [l, false, 3], [c, true, 0], [l, true, 3]]) {
+    const hull = nestedBoard([p], laser, gap, 300, 200, null, false), nested = nestedBoard([p], laser, gap, 300, 200);
+    assert.ok(nested.length >= hull.length, `${nested.length} against ${hull.length}`);
+    const low = tightest(nested, [p], laser);
+    assert.ok(low >= gap - 0.001, `parts ${low} apart with a gap of ${gap}`);
+    assert.ok(low <= gap + 0.5, `nearest parts ${low} apart with a gap of ${gap}`);
+  }
+  const hull = nestedBoard([l], true, 0, 300, 200, null, false).length, nested = nestedBoard([l], true, 0, 300, 200).length;
+  assert.ok(nested >= hull + 3, `${nested} nested against ${hull}`);
+});
+
+test('nest: different parts nest in each other, and the G-code is the same as without', () => {
+  const l = read(outline(L)), c = read(outline(C)), progs = [l, c];
+  const jobs = [{ type: 0, qty: 6, canRotate: true }, { type: 1, qty: 6, canRotate: true }];
+  const list = nestedBoard(progs, true, 0, 300, 200, jobs);
+  assert.equal(count(list, 0), 6);
+  assert.equal(count(list, 1), 6);
+  assert.ok(tightest(list, progs, true) >= -0.001);
+  const g = AF.generate(progs, list, ['L.nc', 'C.nc'], -5, true);
+  assert.equal(diff(cuts(g), expected(list, [outline(L), outline(C)], progs)), '');
+});
+
+test('nest: a nested outline and one that is not can be mixed, and parts on Fill share', () => {
+  const l = read(outline(L)), box = read(outline(BOX)), progs = [l, box];
+  const list = nestedBoard(progs, true, 0, 300, 200);
+  assert.equal(count(list, 0), count(list, 1));
+  assert.ok(list.length > 8);
+  const fits = progs.map(p => AF.scaled(p, 1, true)), shape = new AF.Shape(fits.map(f => f.h), 0, 3, fits.map(f => f.nest));
+  const b = new AF.Board(shape, 300, 200, [], list);
+  list.forEach(c => assert.ok(b.free(c.x, c.y, c.q, c), `a part is not free where it was put`));
+  const rows = list.map(c => (c.q >> 2) ? { v: BOX.map(([x, y]) => rot({ x: x - 20, y: y - 15 }, c.q & 3)).map(v => [v[0] + c.x, v[1] + c.y]), r: 0 } : null);
+  const ls = list.map(c => (c.q >> 2) ? null : pieceRows(l, true, c));
+  for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) {
+    const A = rows[i] ? [rows[i]] : ls[i], B = rows[j] ? [rows[j]] : ls[j];
+    for (const a of A) for (const bb of B) assert.ok(pieceGap(a.v, bb.v) >= -0.001, `parts ${i} and ${j} overlap`);
+  }
+});

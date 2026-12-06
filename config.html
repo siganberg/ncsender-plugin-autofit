@@ -1,7 +1,8 @@
 <style>
   .plugin-dialog-header { display: none !important; }
   .plugin-dialog-content { padding: 0 !important; }
-  .plugin-dialog-container { max-height: 94vh !important; }
+  /* The whole screen: the dialog around the page gives up its size limits and rounded corners. */
+  .plugin-dialog-container { max-width: 100vw !important; max-height: 100vh !important; border-radius: 0 !important; }
   #af-root {
     --af-line: color-mix(in srgb, var(--color-text-secondary) 28%, transparent);
     --af-wood: color-mix(in srgb, #c39a63 36%, var(--color-surface));
@@ -9,7 +10,10 @@
     --af-knot: #2b1a0f; --af-ring: #c98b4a;
     --af-part: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
     --af-spin: #2f8bea;
-    width: min(1500px, 96vw); height: min(1060px, 92vh);
+    /* One colour for each part when several are cut together; the first is the usual one. */
+    --af-c0: var(--color-accent); --af-c1: #3b82f6; --af-c2: #9333ea; --af-c3: #db2777; --af-c4: #d97706; --af-c5: #65a30d; --af-c6: #64748b; --af-c7: #0891b2;
+    position: relative;
+    width: 100vw; height: 100vh;
     display: flex; flex-direction: column; overflow: hidden;
     background: var(--color-surface); color: var(--color-text-primary); font-size: 15px; line-height: 1.4;
   }
@@ -27,7 +31,7 @@
     flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 12px 20px;
   }
   #af-root .af-head { border-bottom: 1px solid var(--af-line); }
-  #af-root .af-foot { border-top: 1px solid var(--af-line); }
+  #af-root .af-foot { border-top: 1px solid var(--af-line); position: relative; z-index: 4; background: var(--color-surface); }
   #af-root h2 { font-size: 18px; font-weight: 700; }
   #af-root .af-head p { color: var(--color-text-secondary); font-size: 14px; overflow-wrap: anywhere; }
   #af-root .af-head > div:first-child { flex: 1 1 260px; }
@@ -58,17 +62,36 @@
     color: var(--color-text-primary); border-radius: 8px; appearance: textfield; -moz-appearance: textfield;
   }
   #af-root .af-num input::-webkit-inner-spin-button { -webkit-appearance: none; }
-  #af-root .af-mid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  /* The middle keeps to its own row: a right column that is too tall for the window scrolls, it never runs down over the buttons of the footer. */
+  #af-root .af-mid { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); overflow: hidden; position: relative; z-index: 0; }
   #af-root .af-left { display: flex; flex-direction: column; min-height: 0; }
   #af-root .af-bed { flex: 1; min-height: 0; position: relative; background: var(--color-surface-muted); touch-action: none; }
   #af-root .af-bed svg { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
   #af-root .af-item { cursor: grab; }
   #af-root .af-dragging .af-item { cursor: grabbing; }
   /* Custom properties, because selectors do not reach inside <use> copies. */
-  #af-root .af-item { --af-f: var(--af-part); --af-s: var(--color-accent); --af-w: 2; --af-d: none; --af-i: 0.65; }
+  #af-root .af-k0 { --af-c: var(--af-c0); } #af-root .af-k1 { --af-c: var(--af-c1); } #af-root .af-k2 { --af-c: var(--af-c2); } #af-root .af-k3 { --af-c: var(--af-c3); }
+  #af-root .af-k4 { --af-c: var(--af-c4); } #af-root .af-k5 { --af-c: var(--af-c5); } #af-root .af-k6 { --af-c: var(--af-c6); } #af-root .af-k7 { --af-c: var(--af-c7); }
+  #af-root .af-item { --af-f: color-mix(in srgb, var(--af-c, var(--color-accent)) 16%, var(--color-surface)); --af-s: var(--af-c, var(--color-accent)); --af-w: 2; --af-d: none; --af-i: 0.65; }
   #af-root .af-sel { --af-s: var(--color-text-primary); --af-w: 3; }
   #af-root .af-off { --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
-  #af-root .af-off text { display: none; }
+  /* An omitted part keeps its place and its number, but is drawn as an outline and its number is struck out. */
+  #af-root .af-off text { opacity: 0.6; text-decoration: line-through; }
+  /* The dots that open a part's menu: over the middle of the part, on its number, while the pointer is on it (always on the selected part, for touch). */
+  #af-root .af-more { cursor: pointer; visibility: hidden; }
+  #af-root .af-item:hover .af-more, #af-root .af-sel .af-more { visibility: visible; }
+  #af-root .af-dragging .af-item .af-more { visibility: hidden; }
+  #af-root .af-more .af-hit { fill: transparent; stroke: none; }
+  #af-root .af-more .af-dot { fill: var(--color-surface); stroke: var(--color-text-primary); stroke-width: 1.5; }
+  #af-root .af-more:hover .af-dot { fill: var(--color-surface-muted); }
+  #af-root .af-more text { fill: var(--color-text-primary); stroke: none; opacity: 1; text-decoration: none; pointer-events: none; }
+  /* The menu of one part, opened by a right click, a long press or the dots on the part. */
+  #af-root .af-menu { position: absolute; z-index: 6; min-width: 210px; padding: 6px; display: grid; gap: 2px; background: var(--color-surface); border: 1px solid var(--af-line); border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); }
+  #af-root .af-menu[hidden] { display: none; }
+  #af-root .af-menu h3 { margin: 0; padding: 6px 12px 8px; font-size: 14px; font-weight: 700; color: var(--color-text-secondary); border-bottom: 1px solid var(--af-line); }
+  #af-root .af-menu button { text-align: left; border: 0; background: none; min-height: 44px; padding: 8px 12px; border-radius: 8px; }
+  #af-root .af-menu button:hover { background: var(--color-surface-muted); }
+  #af-root .af-item text { paint-order: stroke; stroke: var(--af-f); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
   #af-root .af-bad { --af-s: #d64545; }
   #af-root svg text { font-family: inherit; fill: var(--color-text-primary); pointer-events: none; }
   #af-root .af-bar {
@@ -79,6 +102,7 @@
   #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
   #af-root .af-side {
     border-left: 1px solid var(--af-line); padding: 16px 20px; display: flex; flex-direction: column; gap: 14px;
+    min-height: 0; overflow-x: hidden; overflow-y: auto;
   }
   #af-root .af-dro { display: grid; gap: 6px; }
   #af-root .af-dro div {
@@ -98,8 +122,20 @@
   #af-root nc-jog-control .jog-a { display: none !important; }
   #af-root .af-do { display: grid; gap: 10px; margin-top: 6px; }
   #af-root .af-do button { padding: 9px 8px; }
+  /* A short window: the controls on the right close up so that they fit without scrolling. */
+  @media (max-height: 760px) {
+    #af-root .af-side { padding: 8px 14px; gap: 6px; }
+    #af-root .af-dro { gap: 3px; }
+    #af-root .af-dro b { padding: 5px 12px; font-size: 17px; }
+    #af-root .af-do { margin-top: 2px; gap: 6px; }
+    #af-root .af-do button { min-height: 38px; padding: 6px 8px; }
+  }
   #af-root #af-go { background: var(--color-accent); border-color: var(--color-accent); color: #fff; padding: 9px 28px; }
-  #af-root .af-end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+  /* The controls at the bottom stay clear of the middle of the screen: ncSender puts the tab that opens its
+     on-screen keyboard there, above the dialog, and it takes the taps meant for whatever lies under it. */
+  #af-root .af-fl, #af-root .af-fr { flex: 1 1 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+  #af-root .af-fr { justify-content: flex-end; }
+  #af-root .af-fc { flex: 0 0 120px; align-self: stretch; }
   #af-root .af-switch { display: flex; align-items: center; gap: 10px; border: 0; padding: 0; background: none; }
   #af-root .af-switch i { position: relative; width: 40px; height: 22px; border-radius: 22px; border: 1px solid var(--color-text-secondary); }
   #af-root .af-switch i::before { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--color-text-secondary); transition: transform 0.15s; }
@@ -107,12 +143,95 @@
   #af-root .af-switch[aria-checked=true] i::before { background: #fff; transform: translateX(18px); }
   #af-root .af-note { flex: 1; display: grid; place-content: center; gap: 8px; padding: 40px; text-align: center; }
   #af-root .af-note p { color: var(--color-text-secondary); max-width: 46ch; }
-  @media (max-width: 700px) {
-    #af-root { height: auto; overflow-y: auto; }
+  /* The parts to cut: a column of cards at the left, each with how many and at what size. */
+  #af-root .af-parts { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--af-line); }
+  #af-root .af-phead { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--af-line); }
+  #af-root .af-ov { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  #af-root .af-ovl { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 14px; font-weight: 700; line-height: 1.3; }
+  #af-root .af-ovl.af-ovh { font-size: 18px; }
+  #af-root .af-ovl.af-less { color: #d64545; }
+  #af-root .af-ovt { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); }
+  #af-root .af-chip.af-zero { background: var(--color-surface-muted); }
+  #af-root .af-chip.af-zero .af-pn, #af-root .af-chip.af-zero .af-tag { opacity: 0.5; }
+  #af-root .af-plist { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  #af-root .af-empty { margin: auto 0; padding: 24px 8px; display: grid; gap: 14px; justify-items: center; text-align: center; color: var(--color-text-secondary); }
+  #af-root .af-chip {
+    flex: none; display: grid; gap: 2px; padding: 4px 6px 4px 8px; border: 1px solid var(--af-line);
+    border-left: 4px solid var(--af-c, var(--color-accent)); border-radius: 10px; background: var(--color-surface);
+  }
+  #af-root .af-r1, #af-root .af-r2 { display: flex; align-items: center; gap: 6px; }
+  #af-root .af-r2 { justify-content: space-between; }
+  #af-root .af-tag {
+    flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; font-style: normal;
+    background: var(--af-c, var(--color-accent)); color: #fff; font-size: 13px; font-weight: 700;
+  }
+  #af-root .af-pn { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+  #af-root .af-qty { display: flex; align-items: center; }
+  #af-root .af-qty button { min-width: 32px; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; border-radius: 8px; border-color: transparent; }
+  #af-root .af-qty .af-num { width: 54px; padding: 0 2px; }
+  #af-root .af-qty input { padding: 5px 2px; font-weight: 600; }
+  #af-root .af-qty.af-fill { opacity: 0.4; pointer-events: none; }
+  #af-root .af-chip .af-size { width: 94px; padding: 0 2px 0 4px; }
+  #af-root .af-chip .af-size input { padding: 5px 2px; font-weight: 600; }
+  #af-root .af-chip .af-size.af-changed { border-color: var(--af-c, var(--color-accent)); }
+  #af-root .af-chip .af-size.af-off { opacity: 0.4; }
+  /* Up and down for the size: a click is 1 per cent, with Shift 0.1. */
+  #af-root .af-arrows { flex: none; display: flex; flex-direction: column; margin-left: 2px; }
+  #af-root .af-arrows button {
+    width: 24px; min-height: 0; height: 15px; padding: 0; border: 0; border-radius: 4px; background: none;
+    color: var(--color-text-secondary); font-size: 9px; line-height: 1;
+  }
+  #af-root .af-arrows button:hover { color: var(--color-text-primary); background: var(--color-surface-muted); }
+  #af-root .af-chip .af-switch { min-height: 32px; padding: 0 4px; font-size: 14px; }
+  #af-root .af-got { flex: none; font-size: 14px; font-weight: 700; color: var(--af-c, var(--color-text-primary)); white-space: nowrap; }
+  #af-root .af-got.af-less { color: #d64545; font-weight: 600; }
+  #af-root .af-chip .af-x { min-width: 28px; min-height: 24px; height: 24px; padding: 0; border-color: transparent; font-size: 14px; }
+  #af-root .af-add { min-height: 36px; padding: 4px 14px; background: var(--color-accent); border-color: var(--color-accent); color: #fff; }
+  #af-root .af-add:hover { border-color: var(--color-accent); filter: brightness(1.08); }
+  /* Zoom for the drawing. */
+  #af-root .af-zoom {
+    position: absolute; top: 10px; right: 10px; z-index: 1; display: flex; align-items: center; gap: 2px; padding: 3px;
+    border: 1px solid var(--af-line); border-radius: 10px; background: var(--color-surface);
+  }
+  #af-root .af-zoom button { min-height: 34px; min-width: 38px; padding: 0 8px; border: 0; background: none; font-size: 18px; }
+  #af-root .af-zoom button:disabled { opacity: 0.35; }
+  #af-root .af-zoom span { min-width: 5ch; text-align: center; font-size: 13px; color: var(--color-text-secondary); }
+  #af-root .af-bed.af-zoomed svg { cursor: move; }
+  /* Choosing the programs to add: ncSender's own file list, with a way to bring in more. */
+  #af-root .af-pick { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: color-mix(in srgb, #000 50%, transparent); }
+  #af-root .af-pick[hidden] { display: none; }
+  #af-root .af-pickbox {
+    width: min(860px, 94%); height: min(720px, 92%); display: flex; flex-direction: column; overflow: hidden;
+    background: var(--color-surface); border: 1px solid var(--af-line); border-radius: 12px;
+  }
+  #af-root .af-pickhead, #af-root .af-picktools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
+  #af-root .af-pickhead { justify-content: space-between; border-bottom: 1px solid var(--af-line); }
+  #af-root .af-picktools .af-num { flex: 1 1 200px; width: auto; }
+  #af-root .af-picktools .af-num input { text-align: left; padding: 10px; }
+  #af-root .af-seen { flex: none; font-size: 13px; color: var(--color-text-secondary); }
+  #af-root .af-cols, #af-root .af-file { display: grid; grid-template-columns: minmax(0, 1fr) 84px 150px 132px; align-items: center; gap: 8px; }
+  #af-root .af-cols { flex: none; padding: 0 24px 0 16px; border-top: 1px solid var(--af-line); border-bottom: 1px solid var(--af-line); }
+  #af-root .af-cols button { min-height: 34px; padding: 2px 8px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; color: var(--color-text-secondary); }
+  #af-root .af-cols button[aria-sort] { color: var(--color-text-primary); }
+  #af-root .af-list { flex: 1; min-height: 120px; overflow-y: auto; padding: 4px 8px 8px; }
+  #af-root .af-file { width: 100%; min-height: 40px; margin: 1px 0; padding: 3px 8px; text-align: left; border-color: transparent; font-weight: 400; }
+  #af-root .af-file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #af-root .af-file.af-dir b i { display: inline-block; width: 1.2em; font-style: normal; color: var(--color-text-secondary); }
+  #af-root .af-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-secondary); font-size: 13px; }
+  #af-root .af-file em { font-style: normal; font-size: 13px; color: var(--color-accent); text-align: right; }
+  #af-root .af-file.af-here { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+  #af-root .af-picknote { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px 16px; border-top: 1px solid var(--af-line); font-size: 13px; color: var(--color-text-secondary); }
+  #af-root .af-picknote [data-bad] { color: #d64545; }
+  #af-root .af-nothing { padding: 28px 12px; text-align: center; color: var(--color-text-secondary); }
+  @media (max-width: 900px) {
+    #af-root { height: auto; min-height: 100vh; overflow-y: auto; }
     #af-root .af-mid { display: block; flex: none; }
-    #af-root .af-bed { height: 320px; flex: none; }
+    #af-root .af-parts { max-height: 340px; border-right: 0; border-bottom: 1px solid var(--af-line); }
+    #af-root .af-bed { height: 360px; flex: none; }
     #af-root .af-side { border-left: 0; border-top: 1px solid var(--af-line); }
     #af-root .af-num { width: 112px; }
+    #af-root .af-cols, #af-root .af-file { grid-template-columns: minmax(0, 1fr) 72px 110px; }
+    #af-root .af-cols :last-child, #af-root .af-file em { display: none; }
   }
 </style>
 
@@ -268,7 +387,7 @@
           if (air(m)) { pen = null; return; }
           s.b = m.line; s.end = m.end;
           s.pts.push(m.from); Array.prototype.push.apply(s.pts, m.pts); Array.prototype.push.apply(s.pts, m.reach);
-          if (!pen || pen.x !== m.from.x || pen.y !== m.from.y) strokes.push([m.from]);
+          if (!pen || pen.x !== m.from.x || pen.y !== m.from.y) { strokes.push([m.from]); strokes[strokes.length - 1].seg = s; }
           Array.prototype.push.apply(strokes[strokes.length - 1], m.pts);
           pen = m.pts[m.pts.length - 1];
           if (m.xy && m.hi !== null) cutZ = Math.max(cutZ, m.hi);
@@ -277,7 +396,7 @@
       });
 
       // Outline: how far the cut reaches in each of N directions.
-      var h = [], k, cuts = 0, bits = [], guessed = false, all = [];
+      var h = [], k, cuts = 0, bits = [], guessed = false, all = [], paths = [];
       for (k = 0; k < N; k++) h.push(-Infinity);
       segs.forEach(function (s) {
         if (s.b < 0) { s.a = -1; return; }
@@ -285,38 +404,478 @@
         var fromComment = commentDia[s.tool] ? commentDia[s.tool] * mm : null;
         var dia = diameterOf(s.tool, fromComment);
         if (!(dia > 0)) { dia = 6.35; guessed = true; }
+        s.r = dia / 2;
         if (bits.indexOf(dia) < 0) bits.push(dia);
+        // How far the toolpath alone reaches, for each size of bit: what a different scale is worked out from.
+        var path = paths.filter(function (q) { return q.r === dia / 2; })[0];
+        if (!path) { path = { r: dia / 2, g: [] }; for (k = 0; k < N; k++) path.g.push(-Infinity); paths.push(path); }
         for (k = 0; k < N; k++) {
           var m = -Infinity;
           for (var p = 0; p < s.pts.length; p++) { var v = s.pts[p].x * UX[k] + s.pts[p].y * UY[k]; if (v > m) m = v; }
           h[k] = Math.max(h[k], m * mm + dia / 2);
+          path.g[k] = Math.max(path.g[k], m * mm);
         }
         s.pts = null;
       });
       if (!cuts) return fail('This program has no cutting moves.');
       var cx = (h[0] - h[N / 2]) / 2, cy = (h[N / 4] - h[3 * N / 4]) / 2;
       for (k = 0; k < N; k++) h[k] -= cx * UX[k] + cy * UY[k];
+      paths.forEach(function (q) { for (k = 0; k < N; k++) q.g[k] -= cx * UX[k] + cy * UY[k]; });
       strokes.forEach(function (s) { all.push(s.map(function (p) { return { x: p.x * mm - cx, y: p.y * mm - cy }; })); });
+      var nest = null, why = { r: '' };
+      try { nest = nestOf(strokes.map(function (s, n) { return { pts: all[n], r: s.seg && s.seg.r > 0 ? s.seg.r : 0 }; }), Math.hypot(2 * h[0], 2 * h[N / 4]), why); } catch (e) { nest = null; why.r = 'none'; }
       return {
         lines: lines, segs: segs, inches: inches, h: h, cx: cx, cy: cy, w: 2 * h[0], d: 2 * h[N / 4],
-        bits: bits, guessed: guessed, canRotate: canRotate, strokes: all,
-        clearZ: topZ > cutZ && topZ > -Infinity ? topZ : null
+        paths: paths, canScale: canRotate, // arcs in another plane would not stay arcs
+        bits: bits, guessed: guessed, canRotate: canRotate, strokes: all, nest: nest, nestWhy: nest ? '' : why.r,
+        clearZ: topZ > cutZ && topZ > -Infinity ? topZ : null,
+        wcs: Object.keys(wcs).length ? Number(Object.keys(wcs)[0]) : null // the workspace it names, if any
       };
+    }
+
+    /**
+     * Why these programs can't be cut in one run, or null when they can. They have to work in one
+     * workspace: a program that names none runs in whichever is active, and a workspace named
+     * by the one before it would stay active for it.
+     */
+    function compatible(progs) {
+      var named = progs.filter(function (p) { return p.wcs !== null; }).map(function (p) { return p.wcs; });
+      for (var i = 1; i < named.length; i++) {
+        if (named[i] !== named[0]) return 'These programs use different workspaces (G' + named[0] + ' and G' + named[i] + '), so they can\'t be cut together.';
+      }
+      if (named.length && named.length < progs.length) return 'Some of these programs use workspace G' + named[0] + ' and others do not say which, so they can\'t be cut together.';
+      return null;
+    }
+
+    /**
+     * A program cut at another size: its outline h, and its width w and depth d. The toolpath is
+     * scaled about the middle of the part and the bit stays the size it is, so the outline is
+     * the scaled path plus the bit's radius. A scale of 1 is the program itself. For a laser, or
+     * anything else with no width to speak of (laser), the outline is the path itself.
+     */
+    function scaled(prog, f, laser) {
+      var g = prog.canScale ? f : 1;
+      if (g === 1 && !laser) return { h: prog.h, w: prog.w, d: prog.d, nest: nestScaled(prog, 1, false) };
+      var h = [], k;
+      for (k = 0; k < N; k++) h.push(Math.max.apply(null, prog.paths.map(function (q) { return g * q.g[k] + (laser ? 0 : q.r); })));
+      return { h: h, w: h[0] + h[N / 2], d: h[N / 4] + h[3 * N / 4], nest: nestScaled(prog, g, laser) };
+    }
+
+    // ---------------------------------------------------------------- outlines that nest
+    //
+    // Besides its convex outline (the hull), a part can carry its real outer outline cut into convex
+    // pieces. Two parts then only count as touching when a piece of one meets a piece of the other, so
+    // one part can lie in a hollow of the next. A piece is an anticlockwise polygon of the toolpath, with
+    // the bit's radius r on top of it (0 for a laser).
+
+    function cross3(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+    function bend(a, b, c) { return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x); }
+    function area2(P) { var s = 0; for (var i = 0; i < P.length; i++) { var p = P[i], q = P[(i + 1) % P.length]; s += p.x * q.y - q.x * p.y; } return s; }
+    function boxOf(P) {
+      var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      P.forEach(function (p) { b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.y0 = Math.min(b.y0, p.y); b.y1 = Math.max(b.y1, p.y); });
+      return b;
+    }
+
+    /** A closed outline without corners that do not turn or that double back, anticlockwise; null when nothing is left. */
+    function cleanLoop(P) {
+      var out = P.filter(function (p, i) { var q = P[(i + P.length - 1) % P.length]; return Math.hypot(p.x - q.x, p.y - q.y) > 1e-6; });
+      for (var pass = 0; pass < 8 && out.length >= 3; pass++) {
+        var n = out.length, now = out, keep = now.filter(function (b, i) {
+          var a = now[(i + n - 1) % n], c = now[(i + 1) % n];
+          return Math.abs(bend(a, b, c)) > 1e-9 * Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(c.x - b.x, c.y - b.y);
+        });
+        if (keep.length === n) break;
+        out = keep;
+      }
+      if (out.length < 3 || Math.abs(area2(out)) < 1e-9) return null;
+      return area2(out) < 0 ? out.slice().reverse() : out;
+    }
+
+    /** The smallest convex outline round some points, anticlockwise. A point or a line gets a sliver of width. */
+    function hullPoly(pts) {
+      var P = pts.slice().sort(function (a, b) { return a.x - b.x || a.y - b.y; }), lo = [], hi = [], i;
+      for (i = 0; i < P.length; i++) { while (lo.length >= 2 && cross3(lo[lo.length - 2], lo[lo.length - 1], P[i]) <= 1e-12) lo.pop(); lo.push(P[i]); }
+      for (i = P.length - 1; i >= 0; i--) { while (hi.length >= 2 && cross3(hi[hi.length - 2], hi[hi.length - 1], P[i]) <= 1e-12) hi.pop(); hi.push(P[i]); }
+      lo.pop(); hi.pop();
+      var H = lo.concat(hi);
+      if (H.length >= 3 && area2(H) > 1e-6) return H;
+      var a = P[0], b = P[P.length - 1], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, w = 0.01;
+      dx /= l; dy /= l;
+      if (!(Math.hypot(b.x - a.x, b.y - a.y) > 0)) { dx = 1; dy = 0; }
+      return [{ x: a.x - dx * w + dy * w, y: a.y - dy * w - dx * w }, { x: b.x + dx * w + dy * w, y: b.y + dy * w - dx * w },
+        { x: b.x + dx * w - dy * w, y: b.y + dy * w + dx * w }, { x: a.x - dx * w - dy * w, y: a.y - dy * w + dx * w }];
+    }
+
+    /** Where a polyline comes back to a point it has been at: [from, to] index pairs, one loop each. */
+    function loopsOf(P, tol) {
+      var out = [], seen = {};
+      for (var i = 0; i < P.length; i++) {
+        var gx = Math.round(P[i].x / tol), gy = Math.round(P[i].y / tol), j = -1;
+        for (var a = gx - 1; a <= gx + 1; a++) for (var b = gy - 1; b <= gy + 1; b++) {
+          var k = seen[a + ',' + b];
+          if (k !== undefined && k > j && k <= i - 3 && Math.hypot(P[k].x - P[i].x, P[k].y - P[i].y) <= tol) j = k;
+        }
+        if (j >= 0) out.push([j, i]);
+        seen[gx + ',' + gy] = i;
+      }
+      return out;
+    }
+
+    function edgeDist(P, x, y) {
+      var best = Infinity;
+      for (var i = 0; i < P.length; i++) {
+        var a = P[i], b = P[(i + 1) % P.length], ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey;
+        var t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / l2)) : 0;
+        best = Math.min(best, Math.hypot(x - a.x - t * ex, y - a.y - t * ey));
+      }
+      return best;
+    }
+
+    /** Is everything of X (points, with the bit radius X.r) inside outline K, which has its own bit radius? */
+    function covers(K, X) {
+      var e = 1e-4, margin = Math.max(0, X.r - K.r);
+      if (X.box.x0 < K.box.x0 - e || X.box.x1 > K.box.x1 + e || X.box.y0 < K.box.y0 - e || X.box.y1 > K.box.y1 + e) return false;
+      for (var i = 0; i < X.pts.length; i++) {
+        var p = X.pts[i], d = edgeDist(K.pts, p.x, p.y);
+        if (d > e ? !inside({ pts: K.pts }, p.x, p.y) : false) return false;
+        if (margin > 0 && d < margin) return false;
+      }
+      return true;
+    }
+
+    /**
+     * An outline with fewer corners that still holds all of the original: each straight side that replaces
+     * some points is pushed out until it clears them. Sides that replace nothing, or only dents, stay put.
+     */
+    function simplifyOut(P, eps) {
+      var n = P.length, i;
+      if (n < 5) return P;
+      var a = 0, b = 0, far = -1, keep = [], stack;
+      for (i = 1; i < n; i++) if (P[i].x < P[a].x - 1e-12 || (Math.abs(P[i].x - P[a].x) <= 1e-12 && P[i].y < P[a].y)) a = i;
+      for (i = 0; i < n; i++) { var dd = Math.hypot(P[i].x - P[a].x, P[i].y - P[a].y); if (dd > far) { far = dd; b = i; } }
+      for (i = 0; i < n; i++) keep.push(false);
+      keep[a] = keep[b] = true;
+      var bb = b > a ? b : b + n;
+      stack = [[a, bb], [bb, a + n]];
+      while (stack.length) {
+        var sg = stack.pop(), i0 = sg[0], i1 = sg[1], A = P[i0 % n], B = P[i1 % n], dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy), worst = -1, wd = eps;
+        for (var k = i0 + 1; k < i1; k++) {
+          var Q = P[k % n], dist = L > 1e-12 ? Math.abs((Q.x - A.x) * dy - (Q.y - A.y) * dx) / L : Math.hypot(Q.x - A.x, Q.y - A.y);
+          if (dist > wd) { wd = dist; worst = k; }
+        }
+        if (worst >= 0) { keep[worst % n] = true; stack.push([i0, worst], [worst, i1]); }
+      }
+      var idx = [];
+      for (i = 0; i < n; i++) if (keep[i]) idx.push(i);
+      var m = idx.length;
+      if (m < 3) return P;
+      var lines = [], s;
+      for (s = 0; s < m; s++) {
+        var j0 = idx[s], j1 = s + 1 < m ? idx[s + 1] : idx[0] + n, S = P[j0], E = P[j1 % n], ux = E.x - S.x, uy = E.y - S.y, l = Math.hypot(ux, uy) || 1, nx = uy / l, ny = -ux / l, out = 0;
+        for (var q = j0 + 1; q < j1; q++) { var Z = P[q % n], t = (Z.x - S.x) * nx + (Z.y - S.y) * ny; if (t > out) out = t; }
+        lines.push({ x: S.x + nx * out, y: S.y + ny * out, dx: ux, dy: uy, nx: nx, ny: ny, out: out });
+      }
+      var res = [];
+      for (s = 0; s < m; s++) {
+        var l0 = lines[(s + m - 1) % m], l1 = lines[s], v = P[idx[s]];
+        if (l0.out === 0 && l1.out === 0) { res.push(v); continue; }
+        var den = l0.dx * l1.dy - l0.dy * l1.dx;
+        if (Math.abs(den) > 1e-9 * Math.hypot(l0.dx, l0.dy) * Math.hypot(l1.dx, l1.dy)) {
+          var u = ((l1.x - l0.x) * l1.dy - (l1.y - l0.y) * l1.dx) / den, X = { x: l0.x + l0.dx * u, y: l0.y + l0.dy * u };
+          if (Math.hypot(X.x - v.x, X.y - v.y) <= 4 * (l0.out + l1.out) + 1e-9) { res.push(X); continue; }
+        }
+        res.push({ x: v.x + l0.nx * l0.out, y: v.y + l0.ny * l0.out }, { x: v.x + l1.nx * l1.out, y: v.y + l1.ny * l1.out });
+      }
+      return res;
+    }
+
+    /** Do two segments share a point? */
+    function segsMeet(a, b, c, d) {
+      var d1 = cross3(a, b, c), d2 = cross3(a, b, d), d3 = cross3(c, d, a), d4 = cross3(c, d, b), e = 1e-9;
+      if (((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e))) return true;
+      var on = function (p, q, r) { return Math.abs(cross3(p, q, r)) <= e && Math.min(p.x, q.x) - e <= r.x && r.x <= Math.max(p.x, q.x) + e && Math.min(p.y, q.y) - e <= r.y && r.y <= Math.max(p.y, q.y) + e; };
+      return on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b);
+    }
+    /** Is this outline free of crossings and of sides that touch? */
+    function polySimple(P) {
+      var n = P.length;
+      for (var i = 0; i < n; i++) for (var j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        if (segsMeet(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) return false;
+      }
+      return true;
+    }
+
+    /** Cuts an anticlockwise simple outline into convex pieces; null if it can't be done. */
+    function convexPieces(P) {
+      var n = P.length, idx = [], tris = [], i, guard = 0;
+      for (i = 0; i < n; i++) idx.push(i);
+      var inTri = function (p, a, b, c) { return cross3(a, b, p) >= -1e-9 && cross3(b, c, p) >= -1e-9 && cross3(c, a, p) >= -1e-9; };
+      while (idx.length > 3 && guard++ < n * n) {
+        var m = idx.length, cut = -1;
+        for (i = 0; i < m && cut < 0; i++) {
+          var ia = idx[(i + m - 1) % m], ib = idx[i], ic = idx[(i + 1) % m], a = P[ia], b = P[ib], c = P[ic];
+          if (cross3(a, b, c) <= 1e-12) continue;
+          var ok = true;
+          for (var k = 0; k < m && ok; k++) { var q = idx[k]; if (q !== ia && q !== ib && q !== ic && inTri(P[q], a, b, c)) ok = false; }
+          if (ok) cut = i;
+        }
+        if (cut < 0) return null;
+        tris.push([idx[(cut + m - 1) % m], idx[cut], idx[(cut + 1) % m]]);
+        idx.splice(cut, 1);
+      }
+      if (idx.length !== 3) return null;
+      tris.push(idx.slice());
+      // Join neighbours while the result stays convex.
+      var polys = tris, joined = true;
+      var join = function (X, Y) {
+        for (var ix = 0; ix < X.length; ix++) {
+          var u = X[ix], v = X[(ix + 1) % X.length];
+          for (var iy = 0; iy < Y.length; iy++) {
+            if (Y[iy] !== v || Y[(iy + 1) % Y.length] !== u) continue;
+            var out = [], t;
+            for (t = 1; t <= X.length; t++) out.push(X[(ix + t) % X.length]);
+            for (t = 0; t < Y.length - 2; t++) out.push(Y[(iy + 2 + t) % Y.length]);
+            for (t = 0; t < out.length; t++) if (cross3(P[out[(t + out.length - 1) % out.length]], P[out[t]], P[out[(t + 1) % out.length]]) < -1e-9) return null;
+            return out;
+          }
+        }
+        return null;
+      };
+      while (joined) {
+        joined = false;
+        for (var x = 0; x < polys.length && !joined; x++) for (var y = x + 1; y < polys.length && !joined; y++) {
+          var w = join(polys[x], polys[y]);
+          if (w) { polys[x] = w; polys.splice(y, 1); joined = true; }
+        }
+      }
+      var pieces = polys.map(function (pl) { return cleanLoop(pl.map(function (j) { return P[j]; })); });
+      return pieces.every(Boolean) ? pieces : null;
+    }
+
+    /**
+     * The outline of a program as convex pieces, or null when it has nothing to gain from it: no closed
+     * outline, an outline that is convex anyway, or one with too many pieces to be worth it. list is
+     * [{ pts, r }]: each stroke the program cuts, in mm, and the radius of the bit that cut it.
+     */
+    function nestOf(list, diag, why) {
+      var tol = 0.02, loops = [], tails = [], total = 0, seenKey = {}, MAXP = 14;
+      list.forEach(function (s) { total += s.pts.length; });
+      if (total > 40000) { why.r = 'big'; return null; }
+      list.forEach(function (s) {
+        var P = s.pts, cover = [], i;
+        for (i = 0; i < P.length; i++) cover.push(false);
+        loopsOf(P, tol).forEach(function (lp) {
+          var L = cleanLoop(P.slice(lp[0], lp[1]));
+          if (!L) return;
+          var a = area2(L) / 2, cx = 0, cy = 0, k;
+          for (k = lp[0]; k <= lp[1]; k++) cover[k] = true;
+          if (a < 1) { tails.push({ pts: L, r: s.r }); return; }
+          L.forEach(function (p) { cx += p.x / L.length; cy += p.y / L.length; });
+          var key = s.r + '|' + Math.round(a * 100) + '|' + Math.round(cx * 10) + '|' + Math.round(cy * 10);
+          if (!seenKey[key]) { seenKey[key] = true; loops.push({ pts: L, r: s.r, area: a }); }
+        });
+        // What is left over, lead-ins and open cuts, is kept as it is: a convex piece each.
+        for (i = 0; i < P.length;) {
+          if (cover[i]) { i++; continue; }
+          var from = i;
+          while (i < P.length && !cover[i]) i++;
+          tails.push({ pts: P.slice(Math.max(0, from - 1), Math.min(P.length, i + 1)), r: s.r });
+        }
+      });
+      if (!loops.length) { why.r = 'none'; return null; }
+      loops.sort(function (a, b) { return b.area - a.area; });
+      var kept = [];
+      loops.forEach(function (L) {
+        L.box = boxOf(L.pts);
+        if (!kept.some(function (K) { return covers(K, L); })) kept.push(L);
+      });
+      tails = tails.filter(function (t) { t.box = boxOf(t.pts); return !kept.some(function (K) { return covers(K, t); }); });
+      var eps = Math.max(0.03, diag * 0.0005), pieces, outer, tries;
+      for (tries = 0; tries < 6; tries++, eps *= 2) {
+        pieces = []; outer = [];
+        kept.forEach(function (L) {
+          var S = simplifyOut(L.pts, eps), parts = S.length >= 3 && polySimple(S) ? convexPieces(S) : null;
+          if (!parts) { var H = hullPoly(L.pts); parts = [H]; S = H; }
+          outer.push({ p: S, r: L.r });
+          parts.forEach(function (pc) { pieces.push({ p: pc, r: L.r }); });
+        });
+        tails.forEach(function (t) { var H = hullPoly(t.pts); pieces.push({ p: H, r: t.r }); outer.push({ p: H, r: t.r }); });
+        if (pieces.length <= MAXP) break;
+      }
+      if (pieces.length > MAXP) { why.r = 'complex'; return null; }
+      if (pieces.length < 2) { why.r = 'convex'; return null; }
+      var all = [], sum = 0;
+      pieces.forEach(function (pc) { sum += area2(pc.p) / 2; Array.prototype.push.apply(all, pc.p); });
+      var hull = hullPoly(all);
+      if (sum >= 0.985 * area2(hull) / 2) { why.r = 'convex'; return null; }
+      return { pieces: pieces, outer: outer };
+    }
+
+    /** The pieces of a program's outline at another size, with the bit's radius or none (laser). */
+    function nestScaled(prog, g, laser) {
+      if (!prog.nest) return null;
+      var sc = function (list) {
+        return list.map(function (q) { return { p: g === 1 ? q.p : q.p.map(function (v) { return { x: v.x * g, y: v.y * g }; }), r: laser ? 0 : q.r }; });
+      };
+      return { pieces: sc(prog.nest.pieces), outer: sc(prog.nest.outer) };
+    }
+
+    /** A drawing of the nested outline: each outer outline pushed out by its bit radius, corners rounded. */
+    function nestOutline(nest) {
+      return nest.outer.map(function (o) {
+        if (!(o.r > 1e-9)) return o.p;
+        var n = o.p.length, out = [];
+        o.p.forEach(function (b, i) {
+          var a = o.p[(i + n - 1) % n], c = o.p[(i + 1) % n];
+          var e0 = Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2, e1 = Math.atan2(c.y - b.y, c.x - b.x) - Math.PI / 2, da = e1 - e0;
+          while (da < -Math.PI) da += TAU;
+          while (da > Math.PI) da -= TAU;
+          if (da > 1e-6) {
+            var st = Math.max(1, Math.ceil(da / (TAU / 24)));
+            for (var s = 0; s <= st; s++) out.push({ x: b.x + o.r * Math.cos(e0 + da * s / st), y: b.y + o.r * Math.sin(e0 + da * s / st) });
+          } else {
+            var mid = e0 + da / 2, d = o.r / Math.max(0.2, Math.cos(da / 2));
+            out.push({ x: b.x + d * Math.cos(mid), y: b.y + d * Math.sin(mid) });
+          }
+        });
+        return out;
+      });
+    }
+
+    // ---- what Shape needs to tell whether two nested parts touch ----
+
+    function lowest(P) { var k = 0; for (var i = 1; i < P.length; i++) if (P[i].y < P[k].y - 1e-12 || (Math.abs(P[i].y - P[k].y) <= 1e-12 && P[i].x < P[k].x)) k = i; return k; }
+    /** Every point of one convex outline plus every point of the other (both anticlockwise). */
+    function convexSum(P, Q) {
+      var n = P.length, m = Q.length, i0 = lowest(P), j0 = lowest(Q), i = 0, j = 0, out = [];
+      while (i < n || j < m) {
+        var a = P[(i0 + i) % n], b = Q[(j0 + j) % m], a2 = P[(i0 + i + 1) % n], b2 = Q[(j0 + j + 1) % m];
+        out.push({ x: a.x + b.x, y: a.y + b.y });
+        var c = i >= n ? -1 : j >= m ? 1 : (a2.x - a.x) * (b2.y - b.y) - (a2.y - a.y) * (b2.x - b.x);
+        if (c > 1e-12) i++; else if (c < -1e-12) j++; else { i++; j++; }
+      }
+      return out;
+    }
+    function turnPoly(P, a) {
+      return P.map(function (p) { return a === 0 ? { x: p.x, y: p.y } : a === 1 ? { x: -p.y, y: p.x } : a === 2 ? { x: -p.x, y: -p.y } : { x: p.y, y: -p.x }; });
+    }
+    function makePiece(P, r) {
+      var cx = 0, cy = 0, rad = 0;
+      P.forEach(function (p) { cx += p.x / P.length; cy += p.y / P.length; });
+      P.forEach(function (p) { rad = Math.max(rad, Math.hypot(p.x - cx, p.y - cy)); });
+      return { v: P, r: r, cx: cx, cy: cy, rad: rad + r };
+    }
+    /** Where the centre of piece pa may not be (given pb's place): inside this outline, which is pb plus pa turned about. */
+    function makeKeep(pa, pb) {
+      var neg = pa.v.map(function (p) { return { x: -p.x, y: -p.y }; }), S = convexSum(pb.v, neg), K = cleanLoop(S) || S, n = K.length;
+      var k = { nx: [], ny: [], s: [], ax: [], ay: [], ex: [], ey: [], l2: [] };
+      for (var i = 0; i < n; i++) {
+        var u = K[i], w = K[(i + 1) % n], ex = w.x - u.x, ey = w.y - u.y, l = Math.hypot(ex, ey);
+        if (l < 1e-9) continue;
+        k.nx.push(ey / l); k.ny.push(-ex / l); k.s.push((ey * u.x - ex * u.y) / l);
+        k.ax.push(u.x); k.ay.push(u.y); k.ex.push(ex); k.ey.push(ey); k.l2.push(l * l);
+      }
+      return k;
+    }
+    /** Is a piece at (dx, dy) from the other at least `margin` clear of it? */
+    function keepApart(k, dx, dy, margin) {
+      var n = k.nx.length, i, inner = true;
+      for (i = 0; i < n; i++) {
+        var t = k.nx[i] * dx + k.ny[i] * dy - k.s[i];
+        if (t >= margin - 1e-6) return true;
+        if (t > 0) inner = false;
+      }
+      if (margin <= 1e-9 || inner) return false;
+      var best = Infinity;
+      for (i = 0; i < n; i++) {
+        var f = Math.max(0, Math.min(1, ((dx - k.ax[i]) * k.ex[i] + (dy - k.ay[i]) * k.ey[i]) / k.l2[i]));
+        best = Math.min(best, Math.hypot(dx - k.ax[i] - f * k.ex[i], dy - k.ay[i] - f * k.ey[i]));
+      }
+      return best >= margin - 1e-6;
     }
 
     // ---------------------------------------------------------------- packing
 
-    function Shape(h, gap, edge) {
+    /**
+     * What is being packed: one outline h (how far the part reaches in each of N directions),
+     * or a list of outlines when several different parts share the material. A part turned by
+     * a quarter turns is a "variant", the number 4 * type + a, and that number is what Board,
+     * the parts' q and the packing below work with. For one outline it is just a, 0 to 3.
+     */
+    function Shape(h, gap, edge, nests) {
+      var types = typeof h[0] === 'number' ? [h] : h;
       this.gap = gap;
       this.edge = edge === undefined ? 3 : edge;
-      this.far = Math.max.apply(null, h);
-      this.h = [0, 1, 2, 3].map(function (q) { return h.map(function (_, k) { return h[(k - q * N / 4 + N) % N]; }); });
+      this.far = Math.max.apply(null, types.map(function (o) { return Math.max.apply(null, o); }));
+      this.h = [];
+      types.forEach(function (o) {
+        for (var q = 0; q < 4; q++) this.h.push(o.map(function (_, k) { return o[(k - q * N / 4 + N) % N]; }));
+      }, this);
       this.pair = {};
-      this.round = h.every(function (v) { return Math.abs(v - h[0]) < Math.max(0.05, h[0] * 0.004); });
+      this.roundOf = types.map(function (o) { return o.every(function (v) { return Math.abs(v - o[0]) < Math.max(0.05, o[0] * 0.004); }); });
+      this.round = this.roundOf[0];
+      // nests: the outline of each type as convex pieces (see nestScaled), or none. With them, parts can lie in each other's hollows.
+      this.pc = null; this.kc = {}; this.hp = {}; this.sc = {}; this.grids = {};
+      if (nests) {
+        var nl = typeof h[0] === 'number' ? [nests] : nests, any = false;
+        this.pc = [];
+        types.forEach(function (o, t) {
+          var nn = nl[t] && nl[t].pieces && nl[t].pieces.length > 1 ? nl[t] : null;
+          for (var a = 0; a < 4; a++) this.pc.push(nn ? nn.pieces.map(function (pc) { return makePiece(turnPoly(pc.p, a), pc.r); }) : null);
+          if (nn) any = true;
+        }, this);
+        if (!any) this.pc = null;
+      }
     }
+    /** The pieces of a variant: its own, or its whole convex outline as one. */
+    Shape.prototype.piecesOf = function (q) {
+      return this.pc[q] || this.hp[q] || (this.hp[q] = [makePiece(cleanLoop(outline(this.h[q])) || outline(this.h[q]), 0)]);
+    };
+    /**
+     * Where copy a lies, with b at the origin, when a piece of it just touches a piece of b with a corner:
+     * the corners of the outlines its centre may not enter. [[dx, dy], ...]
+     */
+    Shape.prototype.spotsFor = function (a, b) {
+      var key = a * this.h.length + b, hit = this.sc[key];
+      if (hit) return hit;
+      var A = this.piecesOf(a), B = this.piecesOf(b), g = this.gap, out = [], seen = {}, ks = this.kc[key] || (this.kc[key] = []);
+      for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) {
+        var at = i * B.length + j, k = ks[at] || (ks[at] = makeKeep(A[i], B[j])), m = g + A[i].r + B[j].r, n = k.nx.length;
+        for (var e = 0; e < n; e++) {
+          var f = (e + 1) % n, det = k.nx[e] * k.ny[f] - k.ny[e] * k.nx[f];
+          if (Math.abs(det) < 1e-9) continue;
+          var r1 = k.s[e] + m, r2 = k.s[f] + m, x = (r1 * k.ny[f] - k.ny[e] * r2) / det, y = (k.nx[e] * r2 - r1 * k.nx[f]) / det, id = Math.round(x * 100) + ',' + Math.round(y * 100);
+          if (!seen[id]) { seen[id] = 1; out.push([x, y]); }
+        }
+      }
+      return (this.sc[key] = out);
+    };
+    /**
+     * Is a copy at distance (dx, dy) clear of another by the gap? Like apart, but with nested outlines it looks at
+     * the pieces too, so a part that is within another one's convex outline but in a hollow of it is clear.
+     */
+    Shape.prototype.clear = function (a, b, dx, dy) {
+      if (this.apart(a, b, dx, dy)) return true;
+      if (!this.pc || (!this.pc[a] && !this.pc[b])) return false;
+      var A = this.piecesOf(a), B = this.piecesOf(b), g = this.gap, key = a * this.h.length + b, ks = this.kc[key] || (this.kc[key] = []);
+      for (var i = 0; i < A.length; i++) {
+        var pa = A[i];
+        for (var j = 0; j < B.length; j++) {
+          var pb = B[j], ex = dx + pa.cx - pb.cx, ey = dy + pa.cy - pb.cy, lim = pa.rad + pb.rad + g;
+          if (ex * ex + ey * ey >= lim * lim) continue;
+          var at = i * B.length + j, k = ks[at] || (ks[at] = makeKeep(pa, pb));
+          if (!keepApart(k, dx, dy, g + pa.r + pb.r)) return false;
+        }
+      }
+      return true;
+    };
+    /** Does turning this variant change nothing? */
+    Shape.prototype.isRound = function (q) { return this.roundOf[q >> 2]; };
     /** Reach of copy a towards copy b plus b's towards a, for a lying in direction k of b. */
     Shape.prototype.sum = function (a, b) {
-      var key = a * 4 + b, s = this.pair[key];
+      var key = a * this.h.length + b, s = this.pair[key];
       if (!s) {
         s = { v: [], max: 0, min: Infinity };
         for (var k = 0; k < N; k++) {
@@ -472,6 +1031,7 @@
     function Board(shape, X, Y, bad, keep) {
       this.R = typeof X === 'object' ? X : rect(X, Y);
       this.s = shape; this.bad = bad; this.list = []; this.cells = {};
+      this.cap = MAX_PARTS; // the most parts to put on this board
       this.size = (2 * shape.far + shape.gap) * 1.01;
       (keep || []).forEach(this.add, this);
     }
@@ -479,6 +1039,12 @@
       this.list.push(p);
       var key = Math.floor(p.x / this.size) + ',' + Math.floor(p.y / this.size);
       (this.cells[key] = this.cells[key] || []).push(p);
+    };
+    Board.prototype.remove = function (p) {
+      this.list.splice(this.list.indexOf(p), 1);
+      var cell = this.cells[Math.floor(p.x / this.size) + ',' + Math.floor(p.y / this.size)];
+      cell.splice(cell.indexOf(p), 1);
+      this.wasteOf = -1;
     };
     Board.prototype.limits = function (q) {
       var h = this.s.h[q], e = this.s.edge;
@@ -511,7 +1077,7 @@
         var cell = this.cells[ax + ',' + ay];
         if (cell) for (i = 0; i < cell.length; i++) {
           var p = cell[i];
-          if (p !== self && !this.s.apart(q, p.q, x - p.x, y - p.y)) return false;
+          if (p !== self && !this.s.clear(q, p.q, x - p.x, y - p.y)) return false;
         }
       }
       return true;
@@ -541,17 +1107,32 @@
     Board.prototype.gather = function () {
       var b = this, r = b.reachXY(), x = r[0] <= r[1], a = x ? 'x' : 'y';
       var slide = function (p, dx, dy) {
-        [16, 4, 1, 0.25].forEach(function (st) { while (b.free(p.x + dx * st, p.y + dy * st, p.q, p)) b.move(p, p.x + dx * st, p.y + dy * st); });
+        (b.s.pc ? [16, 4, 1, 0.25, 0.06] : [16, 4, 1, 0.25]).forEach(function (st) { while (b.free(p.x + dx * st, p.y + dy * st, p.q, p)) b.move(p, p.x + dx * st, p.y + dy * st); });
       };
       for (var round = 0; round < 3; round++) {
         b.list.slice().sort(function (p, q) { return p[a] - q[a]; }).forEach(function (p) {
-          if (p.fixed) return;
+          if (p.fixed || p.lock) return;
           if (x) { slide(p, -1, 0); slide(p, 0, -1); } else { slide(p, 0, -1); slide(p, -1, 0); }
         });
       }
       b.wasteOf = -1;
     };
     Board.prototype.put = function (x, y, q) { this.add({ x: x, y: y, q: q, fixed: false, skip: false }); };
+    /**
+     * Where a part at (x, y) ends up when it slides towards the corner it is filled from (X0 Y0, or the others
+     * by sx and sy): along X as far as it goes, then along Y, and again. With nested outlines it slips into any
+     * hollow of the parts it passes. Only for parts not on the board yet.
+     */
+    Board.prototype.tuck = function (x, y, q, sx, sy) {
+      var b = this, moved = true;
+      var slide = function (dx, dy) {
+        var any = false;
+        [16, 4, 1, 0.25, 0.06].forEach(function (st) { while (b.free(x + dx * st, y + dy * st, q)) { x += dx * st; y += dy * st; any = true; } });
+        return any;
+      };
+      for (var round = 0; moved && round < 4; round++) { moved = slide(-sx, 0); moved = slide(0, -sy) || moved; }
+      return [x, y];
+    };
 
     function steps(lo, hi, st) { var o = []; for (var v = lo; v < hi - 1e-9; v += st) o.push(v); if (hi >= lo - 1e-6) o.push(Math.max(lo, hi)); return o; }
 
@@ -574,11 +1155,11 @@
       if (up + down < two) up = two - down;
       if (up + down < 1) return;
       var c = L[0].c, fine = Math.max(0.5, pitch / 60);
-      for (var row = 0; b.list.length < MAX_PARTS; row++) {
+      for (var row = 0; b.list.length < b.cap; row++) {
         var odd = row % 2, l = L[odd], q = odd ? q2 : q1;
         if (c > Math.max(L[0].d, L[1].d) + 1e-6) break;
         if (c > l.d + 1e-6) { c += odd ? down : up; continue; }
-        for (var u = l.a + (odd ? off : 0); u <= l.b + 1e-6 && b.list.length < MAX_PARTS;) {
+        for (var u = l.a + (odd ? off : 0); u <= l.b + 1e-6 && b.list.length < b.cap;) {
           var px = alongX ? u : c, py = alongX ? c : u;
           if (b.free(px, py, q)) { b.put(px, py, q); u += pitch; } else u += fine;
         }
@@ -594,7 +1175,7 @@
       var R = b.R, cu = alongX ? (R.x0 + R.x1) / 2 : (R.y0 + R.y1) / 2, cc = alongX ? (R.y0 + R.y1) / 2 : (R.x0 + R.x1) / 2;
       var size = Math.max(R.x1 - R.x0, R.y1 - R.y0), n = Math.ceil(size / 2 / pitch) + 1, m = Math.ceil(size / 2 / d) + 1;
       for (j = -m; j <= m; j++) for (var i = -n; i <= n; i++) {
-        if (b.list.length >= MAX_PARTS) return;
+        if (b.list.length >= b.cap) return;
         var u = cu + (i + pu + (j % 2 ? shift : 0)) * pitch, c = cc + (j + pc) * d, x = alongX ? u : c, y = alongX ? c : u;
         if (b.free(x, y, q)) b.put(x, y, q);
       }
@@ -606,7 +1187,7 @@
       qs.forEach(function (q) {
         var l = b.limits(q), xs = steps(l.x0, l.x1, st), ys = steps(l.y0, l.y1, st), A = alongX ? xs : ys, B = alongX ? ys : xs;
         for (var i = 0; i < A.length; i++) for (var j = 0; j < B.length; j++) {
-          if (b.list.length >= MAX_PARTS) return;
+          if (b.list.length >= b.cap) return;
           var x = alongX ? A[i] : B[j], y = alongX ? B[j] : A[i];
           if (b.free(x, y, q)) b.put(x, y, q);
         }
@@ -646,7 +1227,7 @@
      * two things at once, so only those spots are tried: where the keep-out areas
      * of two parts cross, or where one meets the edge of the board.
      */
-    function nest(b, qs, way, rnd) {
+    function nest(b, qs, way, rnd, share) {
       var s = b.s, spots = {}, areas = {}, lim = {};
       qs.forEach(function (q) {
         var l = lim[q] = b.limits(q);
@@ -678,38 +1259,350 @@
           areas[q].push(P);
         });
       };
-      var part = function (p) { block(p.x, p.y, function (q) { return s.sum(q, p.q).v.map(function (v) { return v + s.gap; }); }); };
+      var part = function (p) {
+        block(p.x, p.y, function (q) { return s.sum(q, p.q).v.map(function (v) { return v + s.gap; }); });
+        // Nested outlines: also every spot where a piece of a new part just touches a piece of this one.
+        if (s.pc) qs.forEach(function (q) {
+          if (!s.pc[q] && !s.pc[p.q]) return;
+          var l = lim[q];
+          s.spotsFor(q, p.q).forEach(function (d) {
+            var x = p.x + d[0], y = p.y + d[1];
+            if (x >= l.x0 - 1e-6 && x <= l.x1 + 1e-6 && y >= l.y0 - 1e-6 && y <= l.y1 + 1e-6) spots[q].push([x, y]);
+          });
+        });
+      };
       var round = function (c, r) { block(c.x, c.y, function (q) { return s.h[q].map(function (_, k) { return r + s.h[q][(k + N / 2) % N]; }); }); };
       b.bad.forEach(function (c) { round(c, c.r + CLEAR); });
       (b.R.reflex || []).forEach(function (c) { round(c, s.edge); });
       b.list.forEach(part);
-      while (b.list.length < MAX_PARTS) {
-        var best = null, low = Infinity;
-        qs.forEach(function (q) {
-          var h = s.h[q], like = 1 + way.mix * (rnd() - 0.5);
+      // share: the types that take turns, so that each has as many as the others. One that does not fit even once is left out.
+      var live = share ? share.slice() : null;
+      while (b.list.length < b.cap) {
+        if (b.stop && Date.now() > b.stop) break;
+        var allowed = qs, few = Infinity, cnt = {};
+        if (live) {
+          if (!live.length) break;
+          live.forEach(function (t) { cnt[t] = 0; });
+          b.list.forEach(function (p) { if (cnt[p.q >> 2] !== undefined) cnt[p.q >> 2]++; });
+          live.forEach(function (t) { few = Math.min(few, cnt[t]); });
+          allowed = qs.filter(function (q) { return cnt[q >> 2] === few; });
+        }
+        var best = null, low = Infinity, many = s.pc ? [] : null;
+        var rate = function (x, y, q) {
+          var h = s.h[q], fx = way.sx > 0 ? x + h[0] - b.R.x0 : b.R.x1 - x + h[N / 2], fy = way.sy > 0 ? y + h[N / 4] - b.R.y0 : b.R.y1 - y + h[3 * N / 4];
+          return way.wx * fx + way.wy * fy + way.wm * Math.max(fx, fy);
+        };
+        if (many) {
+          // Nested outlines: there are many spots, so only the best ones are looked at, and one that is not free any more is dropped for good.
+          allowed.forEach(function (q) {
+            var like = 1 + way.mix * (rnd() - 0.5), list = spots[q] = spots[q].filter(function (c) { return !c[2]; }), got = null;
+            for (var rescan = 0; rescan < 60 && !got; rescan++) {
+              var top = [], i, j;
+              for (i = 0; i < list.length; i++) {
+                var c = list[i];
+                if (c[2]) continue;
+                var sc = rate(c[0], c[1], q);
+                if (top.length < 8 || sc < top[top.length - 1][0]) {
+                  var at = top.length;
+                  while (at > 0 && top[at - 1][0] > sc) at--;
+                  top.splice(at, 0, [sc, c]);
+                  if (top.length > 8) top.pop();
+                }
+              }
+              if (!top.length) break;
+              for (j = 0; j < top.length && !got; j++) { if (b.free(top[j][1][0], top[j][1][1], q)) got = top[j][1]; else top[j][1][2] = 1; }
+            }
+            if (got) many.push([rate(got[0], got[1], q) * like, got[0], got[1], q]);
+          });
+          // The best few slide on towards the corner, into any hollow they meet on the way.
+          many.sort(function (u, v) { return u[0] - v[0]; });
+          many.slice(0, 3).forEach(function (m) {
+            var at = b.tuck(m[1], m[2], m[3], way.sx, way.sy), score = rate(at[0], at[1], m[3]);
+            if (score < low) { low = score; best = [at[0], at[1], m[3]]; }
+          });
+        } else allowed.forEach(function (q) {
+          var like = 1 + way.mix * (rnd() - 0.5);
           spots[q] = spots[q].filter(function (c) { return b.free(c[0], c[1], q); });
           spots[q].forEach(function (c) {
-            var fx = way.sx > 0 ? c[0] + h[0] - b.R.x0 : b.R.x1 - c[0] + h[N / 2], fy = way.sy > 0 ? c[1] + h[N / 4] - b.R.y0 : b.R.y1 - c[1] + h[3 * N / 4];
-            var score = (way.wx * fx + way.wy * fy + way.wm * Math.max(fx, fy)) * like;
+            var score = rate(c[0], c[1], q) * like;
             if (score < low) { low = score; best = [c[0], c[1], q]; }
           });
         });
-        if (!best) return;
+        if (!best) {
+          if (live && few === 0) { live = live.filter(function (t) { return cnt[t] !== 0; }); continue; }
+          break;
+        }
         b.put(best[0], best[1], best[2]);
         part(b.list[b.list.length - 1]);
       }
+      b.live = live;
     }
 
-    /** Keeps the parts the operator placed and fills the rest the best way found. */
-    function arrange(o) {
-      var shape = o.shape, R = o.region || rect(o.X, o.Y), qs = !o.canRotate || shape.round ? [0] : [0, 1], keep = new Board(shape, R, 0, o.bad);
+    function outlineArea(h) {
+      var ol = outline(h), area = 0;
+      ol.forEach(function (p, i) { var n = ol[(i + 1) % ol.length]; area += (p.x * n.y - n.x * p.y) / 2; });
+      return area;
+    }
+
+    /**
+     * Keeps the parts the operator placed and fills the rest the best way found. Counted parts go first, the
+     * largest first, so they are sure of their room; the parts on Fill (qty Infinity) take what is left, the same
+     * number of each.
+     */
+    function arrangeJobs(o, jobs) {
+      var shape = o.shape, R = o.region || rect(o.X, o.Y), keep = new Board(shape, R, 0, o.bad);
       (o.keep || []).forEach(function (p) { if (keep.free(p.x, p.y, p.q)) keep.add(p); });
-      var fresh = function () { return new Board(shape, R, 0, o.bad, keep.list); }, tries = [];
+      var placed = keep.list.slice(), area = jobs.map(function (j) { return outlineArea(shape.h[4 * j.type]); });
+      var order = jobs.map(function (_, i) { return i; }).sort(function (a, b) {
+        return (jobs[a].qty === Infinity) - (jobs[b].qty === Infinity) || area[b] - area[a] || a - b;
+      });
+      // Several parts on Fill share what is left, the same number of each.
+      var fills = order.filter(function (i) { return jobs[i].qty === Infinity; }), even = fills.length > 1;
+      order.forEach(function (i) {
+        if (even && jobs[i].qty === Infinity) return;
+        var j = jobs[i], have = keep.list.filter(function (p) { return p.q >> 2 === j.type; }).length; // removed ones still count
+        var need = j.qty === Infinity ? Infinity : Math.min(j.qty - have, MAX_PARTS - placed.length);
+        if (!(need > 0)) return;
+        // What is placed stays where it is while the next part is fitted round it.
+        placed.forEach(function (p) { p.lock = true; });
+        placed = placed.concat(fillWith(o, R, shape, placed, j, need, area[i]));
+      });
+      if (even && placed.length < MAX_PARTS) {
+        placed.forEach(function (p) { p.lock = true; });
+        placed = placed.concat(fillEvenly(o, R, shape, placed, fills.map(function (i) { return jobs[i]; })));
+      }
+      placed.forEach(function (p) { delete p.lock; });
+      return inOrder(placed);
+    }
+
+    function copyOf(p) { return { x: p.x, y: p.y, q: p.q, fixed: false, skip: false }; }
+
+    /**
+     * The most parts that fit, every part that is to be cut on Fill: the layout the others are cut down from. It is
+     * worked out once for a board and kept, so the same board always gives the same layout. The parts of it that were
+     * not there before, as copies.
+     */
+    function mostParts(o, R, kept, live) {
+      var shape = o.shape, all = live.map(function (j) { return { type: j.type, qty: Infinity, canRotate: j.canRotate }; });
+      var key = [R.x0, R.y0, R.x1, R.y1, R.pts ? R.pts.map(function (p) { return p.x + ',' + p.y; }).join(';') : '',
+        (o.bad || []).map(function (b) { return b.x + ',' + b.y + ',' + b.r; }).join(';'), all.map(function (j) { return j.type + (j.canRotate ? 'r' : 'f'); }).join(','),
+        kept.map(function (p) { return p.x + ',' + p.y + ',' + p.q + ',' + (p.skip ? 1 : 0); }).join(';'), o.budget || 250].join('|');
+      if (shape.most && shape.most.key === key) return shape.most.free;
+      var free = arrangeJobs(o, all).filter(function (p) { return kept.indexOf(p) < 0; }).map(copyOf);
+      shape.most = { key: key, free: free };
+      return free;
+    }
+
+    var CUTS = [[1, 0], [0, 1], [1, 1], [1, -1], [-1, 1], [-1, 0], [0, -1], [-1, -1]], CUT_LIKE = [1, 1, 0.85, 0.7, 0.7, 0.6, 0.6, 0.5]; // the parts stay toward X0 Y0 when it makes no other difference
+
+    /** The area of a polygon on the far side of a line: where x * ux + y * uy is at least c. */
+    function areaBeyond(poly, ux, uy, c) {
+      var out = [], n = poly.length, i, s = 0;
+      for (i = 0; i < n; i++) {
+        var a = poly[i], b = poly[(i + 1) % n], da = a.x * ux + a.y * uy - c, db = b.x * ux + b.y * uy - c;
+        if (da >= 0) out.push(a);
+        if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); }
+      }
+      for (i = 0; i < out.length; i++) { var p = out[i], q = out[(i + 1) % out.length]; s += p.x * q.y - q.x * p.y; }
+      return Math.abs(s) / 2;
+    }
+
+    /**
+     * Takes parts out of the layout in top, drop[type] of each type, all from one end of the material: the room that comes
+     * free is then one piece that reaches an edge, which the rest of the material can be used from again. Every end is
+     * tried (the four sides and the four corners). A part that has to stay but is in the way moves into the place of
+     * one that is to go, when it fits there; nothing else moves. The end that leaves the fewest parts in the way, and
+     * then the most room, wins, and the one used before is kept as long as it is no worse, so that taking out one part
+     * more does not move the empty room somewhere else. Returns the parts that are left.
+     */
+    function cutBack(o, R, kept, top, drop, rot) {
+      var shape = o.shape, total = 0, t;
+      for (t in drop) total += drop[t];
+      if (!total) return top;
+      var poly = R.pts || [{ x: R.x0, y: R.y0 }, { x: R.x1, y: R.y0 }, { x: R.x1, y: R.y1 }, { x: R.x0, y: R.y1 }];
+      var far = function (p) { return Math.hypot(p.x - R.x0, p.y - R.y0); };
+      // A part is in the way only when it sits clearly beyond the cut: parts are placed by their centres, so a part
+      // within a quarter of the spacing of the line is in the same row as the rest.
+      var whole = areaBeyond(poly, 1, 0, -1e12), tol = Math.sqrt(whole / Math.max(1, top.length + kept.length)) / 4;
+      var diag = Math.max.apply(null, poly.map(far)) || 1;
+      var tries = CUTS.map(function (u, k) {
+        var len = Math.hypot(u[0], u[1]), ux = u[0] / len, uy = u[1] / len, proj = function (p) { return p.x * ux + p.y * uy; };
+        var work = top.map(copyOf), board = new Board(shape, R, 0, o.bad, kept.concat(work)), left = {}, empty = [];
+        for (t in drop) left[t] = drop[t];
+        var order = work.slice().sort(function (a, b) { var d = proj(b) - proj(a); return Math.abs(d) > 1e-6 ? d : far(b) - far(a); });
+        // The room to come free is the far end: as many places as parts are to go. The parts there that are to go, go.
+        var end = order.slice(0, total), rest = order.slice(total), staying = [];
+        end.forEach(function (p) {
+          var tp = p.q >> 2;
+          if (left[tp] > 0) { board.remove(p); p.out = true; left[tp]--; empty.push(p); } else staying.push(p);
+        });
+        // The others stay, so they move into the place of a part that is to go from the rest, when they fit there.
+        staying.forEach(function (p) {
+          var tp = p.q >> 2, vs = [p.q];
+          if (rot[tp] && !shape.roundOf[tp]) for (var r = 0; r < 4; r++) if (4 * tp + r !== p.q) vs.push(4 * tp + r);
+          for (var j = 0, tried = 0; j < rest.length && tried < 60; j++) {
+            var q = rest[j], tq = q.q >> 2;
+            if (q.out || !(left[tq] > 0)) continue;
+            tried++;
+            board.remove(p); board.remove(q);
+            var at = -1;
+            for (var v = 0; v < vs.length && at < 0; v++) if (board.free(q.x, q.y, vs[v])) at = vs[v];
+            if (at >= 0) {
+              var moved = { x: q.x, y: q.y, q: at, fixed: false, skip: false };
+              board.add(moved); work.push(moved); p.out = q.out = true; left[tq]--; empty.push(p);
+              return;
+            }
+            board.add(p); board.add(q);
+          }
+        });
+        // What could not be moved leaves a gap where it is to go, the nearest to the free room first.
+        rest.forEach(function (q) { var tq = q.q >> 2; if (!q.out && left[tq] > 0) { board.remove(q); q.out = true; left[tq]--; empty.push(q); } });
+        var left_ = work.filter(function (p) { return !p.out; }), cut = Infinity, islands = 0, reach = 0;
+        empty.forEach(function (p) { cut = Math.min(cut, proj(p)); });
+        left_.concat(kept).forEach(function (p) { if (proj(p) > cut + tol) islands++; reach = Math.max(reach, far(p)); });
+        // The room left free, worth less the further out the parts that stay are spread from X0 Y0.
+        return { k: k, keep: left_, islands: islands, area: areaBeyond(poly, ux, uy, cut) * CUT_LIKE[k] * (1 - 0.7 * reach / diag) };
+      });
+      var best = tries.slice().sort(function (a, b) { return a.islands - b.islands || b.area - a.area; })[0];
+      var last = shape.most && shape.most.dir;
+      if (last !== undefined && tries[last].islands <= best.islands) best = tries[last];
+      if (shape.most) shape.most.dir = best.k;
+      return best.keep;
+    }
+
+    /**
+     * Keeps the parts the operator placed and fills the rest the best way found.
+     * o.jobs says what to cut: [{ type, qty, canRotate }], type being the part's place in the
+     * Shape and qty how many, or Infinity for as many as fit. Without o.jobs it is the one part
+     * of the Shape, as many as fit.
+     * Fewer parts than fit are cut out of the layout of the most that fit, so that asking for one part
+     * less never turns the pattern into another one. They are taken from one end of the material (see
+     * cutBack), so that what is left free is one piece that touches an edge. Only when more of a part
+     * is asked for than that layout holds, the counted parts are laid first, the largest first, and the
+     * part on Fill takes what is left.
+     */
+    function arrange(o) {
+      var shape = o.shape, R = o.region || rect(o.X, o.Y);
+      var jobs = o.jobs || [{ type: 0, qty: Infinity, canRotate: o.canRotate }];
+      var live = jobs.filter(function (j) { return j.qty !== 0; });
+      if (!live.length) return arrangeJobs(o, jobs);
+      var board = new Board(shape, R, 0, o.bad);
+      (o.keep || []).forEach(function (p) { if (board.free(p.x, p.y, p.q)) board.add(p); });
+      var kept = board.list.slice(), top = mostParts(o, R, kept, live).map(copyOf);
+      var counted = live.filter(function (j) { return j.qty !== Infinity; }), fills = live.filter(function (j) { return j.qty === Infinity; });
+      var typeOf = function (t) { return function (p) { return p.q >> 2 === t; }; };
+      // What is already placed counts towards the number asked for, removed parts too.
+      var room = counted.map(function (j) { return Math.max(0, j.qty - kept.filter(typeOf(j.type)).length); });
+      if (counted.some(function (j, i) { return top.filter(typeOf(j.type)).length < room[i]; })) return arrangeJobs(o, jobs);
+      var drop = {}, dropped = 0, rot = {};
+      counted.forEach(function (j, i) {
+        var have = top.filter(typeOf(j.type)).length;
+        if (have > room[i]) { drop[j.type] = have - room[i]; dropped += have - room[i]; }
+      });
+      live.forEach(function (j) { rot[j.type] = j.canRotate; });
+      top = cutBack(o, R, kept, top, drop, rot);
+      var placed = kept.concat(top);
+      // Room that came free may be enough for one more of each part on Fill.
+      if (fills.length && dropped >= fills.length && placed.length < MAX_PARTS) {
+        placed.forEach(function (p) { p.lock = true; });
+        var more = fills.length > 1 ? fillEvenly(o, R, shape, placed, fills) : fillWith(o, R, shape, placed, fills[0], Infinity, outlineArea(shape.h[4 * fills[0].type]));
+        placed = placed.concat(more);
+        placed.forEach(function (p) { delete p.lock; });
+      }
+      return inOrder(placed);
+    }
+
+    /**
+     * Parts that share the room that is left, the same number of each. They are put down one at a time,
+     * each time one of the types that has the fewest so far, and the last unfinished round is taken back.
+     * A type that does not fit even once is left out and the others carry on.
+     */
+    function fillEvenly(o, R, shape, there, group) {
+      var types = group.map(function (j) { return j.type; }), all = [];
+      group.forEach(function (j) {
+        var base = 4 * j.type;
+        (!j.canRotate || shape.roundOf[j.type] ? [base] : [base, base + 1, base + 2, base + 3]).forEach(function (q) { all.push(q); });
+      });
+      var seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
+      var until = Date.now() + (o.budget || 250), stale = 0, won = null;
+      for (var t = 0; t < 400 && (t === 0 || (stale < 60 && Date.now() < until)); t++) {
+        var b = new Board(shape, R, 0, o.bad, there), w = t % 3;
+        b.cap = MAX_PARTS;
+        if (shape.pc) b.stop = Date.now() + 1500;
+        nest(b, all, { sx: t >= 24 && t & 4 ? -1 : 1, sy: t >= 12 && t & 8 ? -1 : 1, wx: w === 1 ? 0.15 : 1, wy: w === 0 ? 0.15 : 1, wm: t & 16 ? 2 : 0, mix: t < 12 ? 0 : 0.2 + 0.8 * rnd() }, rnd, types);
+        // Back to equal numbers: the parts of the last round that no other type matched are taken off again.
+        var live = b.live || [], count = {};
+        live.forEach(function (u) { count[u] = 0; });
+        b.list.forEach(function (p) { if (count[p.q >> 2] !== undefined) count[p.q >> 2]++; });
+        var each = live.length ? Math.min.apply(null, live.map(function (u) { return count[u]; })) : 0;
+        for (var i = b.list.length - 1; i >= 0; i--) {
+          var p = b.list[i], u = p.q >> 2;
+          if (count[u] !== undefined && count[u] > each && there.indexOf(p) < 0) { b.remove(p); count[u]--; }
+        }
+        b.n = t;
+        if (!won || b.list.length > won.list.length || (b.list.length === won.list.length && b.waste() < won.waste() - 0.002)) { won = b; stale = 0; } else stale++;
+      }
+      if (shape.pc) won.gather();
+      return won.list.filter(function (p) { return there.indexOf(p) < 0; });
+    }
+
+    /**
+     * For a part with a hollow outline: the closest regular grid of copies of one variant. Copies stand in
+     * rows with the pitch they can be moved together to, and every row is moved along by the shift that lets
+     * the rows lie closest. { pitch, row, shift } along the rows (X or Y), between rows, and along the rows
+     * from one row to the next; null when there is no gain.
+     */
+    function nestGrid(s, q, alongX) {
+      var key = q + ',' + alongX;
+      if (s.grids[key] !== undefined) return s.grids[key];
+      var mx = alongX ? 1 : 0, my = 1 - mx, hi = s.reach(q, q, 0, 0, 0, mx, my), k, i, found = null;
+      var ok = function (du, dc) { return alongX ? s.clear(q, q, du, dc) : s.clear(q, q, dc, du); };
+      if (!(hi > 0.5)) return (s.grids[key] = null);
+      // along a row: down from the hull's pitch while the copies stay clear
+      var pitch = hi, st = Math.max(0.25, hi / 60), t;
+      for (t = hi - st; t > 0.1 && ok(t, 0); t -= st) pitch = t;
+      var lo = Math.max(0, pitch - st), up = pitch;
+      for (k = 0; k < 10; k++) { var mid = (lo + up) / 2; if (ok(mid, 0)) up = mid; else lo = mid; }
+      pitch = up;
+      var span = Math.ceil((2 * s.far + s.gap) / pitch) + 1, clearRow = function (sh, c) {
+        for (var n = -span; n <= span; n++) if (!ok(sh + n * pitch, c)) return false;
+        return true;
+      };
+      for (var n = 0; n < 36; n++) {
+        var shift = pitch * n / 36, top = 0;
+        for (i = -span; i <= span; i++) top = Math.max(top, s.reach(q, q, shift + i * pitch, mx, my, my, mx));
+        if (!(top > 0.5)) continue;
+        var step = Math.max(0.5, top / 24), row = top, h;
+        for (h = top - step; h > 0.1 && clearRow(shift, h); h -= step) row = h;
+        var a = Math.max(0, row - step), z = row;
+        for (k = 0; k < 8; k++) { var m = (a + z) / 2; if (clearRow(shift, m)) z = m; else a = m; }
+        if (!found || z < found.row - 1e-6) found = { pitch: pitch, row: z, shift: shift };
+      }
+      return (s.grids[key] = found);
+    }
+
+    /** Lays the grid over the board from the corner, a row at a time; only where a copy is free. pu starts the first row part-way along. */
+    function nestFill(b, q, alongX, g, pu) {
+      var l = b.limits(q), u0 = alongX ? l.x0 : l.y0, u1 = alongX ? l.x1 : l.y1, c0 = alongX ? l.y0 : l.x0, c1 = alongX ? l.y1 : l.x1;
+      for (var j = 0; b.list.length < b.cap; j++) {
+        var c = c0 + j * g.row;
+        if (c > c1 + 1e-6) break;
+        for (var u = u0 + (((pu * g.pitch + j * g.shift) % g.pitch) + g.pitch) % g.pitch; u <= u1 + 1e-6 && b.list.length < b.cap; u += g.pitch) {
+          if (b.free(alongX ? u : c, alongX ? c : u, q)) b.put(alongX ? u : c, alongX ? c : u, q);
+        }
+      }
+    }
+
+    /** The best layout of up to `limit` more parts of one type, round the ones already there. */
+    function fillWith(o, R, shape, there, job, limit, area) {
+      var base = 4 * job.type, round = shape.roundOf[job.type], canRotate = job.canRotate;
+      var qs = !canRotate || round ? [base] : [base, base + 1], cap = Math.min(MAX_PARTS, there.length + limit);
+      var fresh = function () { var b = new Board(shape, R, 0, o.bad, there); b.cap = cap; return b; }, tries = [];
       qs.forEach(function (q) {
         [true, false].forEach(function (along) {
           [0, 0.5, 'end', 0.25].forEach(function (shift) {
             var b = fresh(); rows(b, q, q, along, shift); tries.push(b);
-            if (o.canRotate && !shape.round) { b = fresh(); rows(b, q, q + 2, along, shift); tries.push(b); }
+            if (canRotate && !round) { b = fresh(); rows(b, q, q + 2, along, shift); tries.push(b); }
           });
         });
       });
@@ -721,21 +1614,27 @@
         });
       });
       qs.forEach(function (q) { [true, false].forEach(function (along) { var b = fresh(); sweep(b, [q], along, 12000); tries.push(b); }); });
+      if (shape.pc) qs.forEach(function (q) {
+        [true, false].forEach(function (along) {
+          var g = nestGrid(shape, q, along);
+          if (g) [0, 0.5].forEach(function (pu) { var b = fresh(); nestFill(b, q, along, g, pu); tries.push(b); });
+        });
+      });
       var rank = function (a, b) { return b.list.length - a.list.length || (Math.abs(a.waste() - b.waste()) > 0.002 ? a.waste() - b.waste() : a.n - b.n); };
       tries.forEach(function (b, i) { b.n = i; });
       tries.sort(rank);
       var top = tries.slice(0, 4);
-      top.forEach(function (b) { sweep(b, qs, true, 12000); });
+      top.forEach(function (b) { if (shape.pc) b.gather(); sweep(b, qs, true, 12000); });
       top.sort(rank);
       var won = top[0];
       // Few large parts: worth trying many mixed-rotation layouts for one more.
-      var all4 = !o.canRotate ? [0] : shape.round ? [0] : [0, 1, 2, 3], area = 0, ol = outline(shape.h[0]);
-      ol.forEach(function (p, i) { var n = ol[(i + 1) % ol.length]; area += (p.x * n.y - n.x * p.y) / 2; });
-      var most = Math.floor(R.area / area), seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
+      var all4 = !canRotate || round ? [base] : [base, base + 1, base + 2, base + 3];
+      var most = Math.min(limit, Math.floor(R.area / area)), seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
       var until = Date.now() + (o.budget || 250);
       var stale = 0;
-      for (var t = 0; t < 400 && most <= 80 && stale < 90 && Date.now() < until; t++) {
+      for (var t = 0; t < 400 && most <= (shape.pc ? 160 : 80) && stale < 90 && Date.now() < until; t++) {
         var b = fresh(), w = t % 3;
+        if (shape.pc) b.stop = Date.now() + 1500;
         // Always from the X0 Y0 end first; the other ends only to find one more part.
         nest(b, all4, { sx: t >= 24 && t & 4 ? -1 : 1, sy: t >= 12 && t & 8 ? -1 : 1, wx: w === 1 ? 0.15 : 1, wy: w === 0 ? 0.15 : 1, wm: t & 16 ? 2 : 0, mix: t < 12 ? 0 : 0.2 + 0.8 * rnd() }, rnd);
         b.n = tries.length + t;
@@ -743,11 +1642,11 @@
       }
       if (won.list.length <= 120) {
         var tight = fresh();
-        won.list.forEach(function (p) { if (keep.list.indexOf(p) < 0) tight.put(p.x, p.y, p.q); });
+        won.list.forEach(function (p) { if (there.indexOf(p) < 0) tight.put(p.x, p.y, p.q); });
         tight.gather(); sweep(tight, qs, true, 12000); tight.n = won.n;
         if (rank(tight, won) < 0) won = tight;
       }
-      return inOrder(won.list);
+      return won.list.filter(function (p) { return there.indexOf(p) < 0; });
     }
 
     /** Cutting order: always on to the nearest part, starting at X0 Y0. */
@@ -765,9 +1664,13 @@
 
     function num(v, inches) { var s = v.toFixed(inches ? 5 : 4).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; }
 
-    /** One copy of a block of lines, turned by q quarter turns and moved to its place. */
-    function placeLines(prog, seg, part) {
-      var mm = prog.inches ? 25.4 : 1, c = [1, 0, -1, 0][part.q], s = [0, 1, 0, -1][part.q];
+    /**
+     * One copy of a block of lines, turned by q quarter turns (the low two bits of q), made f times
+     * the size (sideways only: depths, feeds and speeds stay as they are) and moved to its place.
+     */
+    function placeLines(prog, seg, part, f) {
+      f = f || 1;
+      var turn = part.q & 3, mm = prog.inches ? 25.4 : 1, c = [1, 0, -1, 0][turn] * f, s = [0, 1, 0, -1][turn] * f;
       var grid = prog.inches ? 1e4 : 1e3; // offsets on the file's own grid keep its arcs exact
       var tx = Math.round((part.x - (prog.cx * c - prog.cy * s)) / mm * grid) / grid;
       var ty = Math.round((part.y - (prog.cx * s + prog.cy * c)) / mm * grid) / grid;
@@ -781,7 +1684,8 @@
         // The line before this copy may have left another motion mode behind.
         if (!r.motionWord && sent === null) ws.push('G' + st.motion);
         sent = st.motion;
-        var rotArc = part.q && st.plane === 17 && (st.motion === 2 || st.motion === 3);
+        var flat = st.plane === 17 && (st.motion === 2 || st.motion === 3), rotArc = (turn || f !== 1) && flat;
+        var sizeR = f !== 1 && flat && r.has.R !== undefined && r.has.I === undefined && r.has.J === undefined;
         r.words.forEach(function (w) {
           if (w.l === 'N') return;
           if (w.l === 'X' || w.l === 'Y') {
@@ -791,7 +1695,7 @@
               var dx = r.has.X || 0, dy = r.has.Y || 0;
               ws.push('X' + num(dx * c - dy * s, prog.inches), 'Y' + num(dx * s + dy * c, prog.inches));
             } else {
-              var both = part.q % 2 === 1;
+              var both = turn % 2 === 1;
               if (both || r.has.X !== undefined) ws.push('X' + num(X * c - Y * s + tx, prog.inches));
               if (both || r.has.Y !== undefined) ws.push('Y' + num(X * s + Y * c + ty, prog.inches));
             }
@@ -800,66 +1704,262 @@
             putIJ = true;
             var a = r.has.I || 0, b = r.has.J || 0;
             ws.push('I' + num(a * c - b * s, prog.inches), 'J' + num(a * s + b * c, prog.inches));
-          } else ws.push(w.t);
+          } else if (sizeR && w.l === 'R') ws.push('R' + num(r.has.R * f, prog.inches));
+          else ws.push(w.t);
         });
         out.push(ws.join(' ') + (r.note ? ' ' + r.note : ''));
       }
       return out;
     }
 
-    function generate(prog, parts, name, safeZmm, byTool) {
-      var use = parts.filter(function (p) { return !p.skip; }), out = [];
-      var label = String(name).replace(/\(/g, '[').replace(/\)/g, ']');
-      out.push('(AutoFit: ' + use.length + (use.length === 1 ? ' part' : ' parts') + ')', '(Source: ' + label + ')');
-      var lift = prog.clearZ !== null ? 'G0 Z' + num(prog.clearZ, prog.inches) : 'G53 G0 Z' + num(safeZmm / (prog.inches ? 25.4 : 1), prog.inches);
-      var copyLines = function (from, to, keepEnd) {
-        for (var i = from; i <= to; i++) {
-          var line = prog.lines[i];
-          if (line.trim() === '%') continue;
-          if (!keepEnd && words(splitLine(line).code).some(function (w) { return w.l === 'M' && (w.v === 2 || w.v === 30); })) continue;
-          out.push(line);
-        }
-      };
-      var cut = function (s, p, n) {
-        out.push('(Part ' + (n + 1) + ' of ' + use.length + ')');
-        if (n) {
-          if (s.start.plane !== s.end.plane) out.push('G' + s.start.plane);
-          if (s.start.f && s.start.f !== s.end.f) out.push(s.start.f);
-        }
-        Array.prototype.push.apply(out, placeLines(prog, s, p));
-        if (s.end.motion > 3) out.push('G80');
-        out.push('G90', lift);
-      };
-      var cutting = prog.segs.filter(function (s) { return s.a >= 0; }), first = prog.segs.indexOf(cutting[0]), last = prog.segs.indexOf(cutting[cutting.length - 1]);
+    function copyLines(out, prog, from, to, keepEnd) {
+      for (var i = from; i <= to; i++) {
+        var line = prog.lines[i];
+        if (line.trim() === '%') continue;
+        if (!keepEnd && endsProgram(line)) continue;
+        out.push(line);
+      }
+    }
+    function endsProgram(line) { return words(splitLine(line).code).some(function (w) { return w.l === 'M' && (w.v === 2 || w.v === 30); }); }
+    /**
+     * Laser mode keeps Z where it is: a laser is focused once, before the first cut, and lifting to the safe
+     * height between parts would leave the next part cut out of focus, since nothing lowers it again. The
+     * lift after each part is therefore written with this mark in front, and generate() then takes out every
+     * marked lift but the last one (and the ones before a tool change, which still need the room).
+     */
+    var LIFT = '\u0001', holdZ = false, layout = null;
+
+    /**
+     * The number of every part in the layout, from the lower right to the upper left: row by row from the
+     * bottom, each row from its right end, so that the numbers are easy to follow on the material. Parts
+     * that are not cut count too (they keep their place and number). A row is the parts within half of
+     * the smallest part's depth of the lowest one in it. Gives, for each part in the list: no, its number
+     * among all; nth, its number among the parts of its own program; and of, how many of each program.
+     */
+    function number(progs, parts, scales) {
+      var ey = parts.map(function (p) {
+        var k = p.q >> 2, prog = progs[k] || {}, f = prog.canScale && scales && scales[k] > 0 ? scales[k] : 1;
+        return ((p.q & 1) ? prog.w : prog.d) * f;
+      }), small = Infinity, at = [], i;
+      ey.forEach(function (e) { if (e > 0 && e < small) small = e; });
+      var tol = small < Infinity ? small / 2 : 1e-6;
+      for (i = 0; i < parts.length; i++) at.push(i);
+      at.sort(function (a, b) { return parts[a].y - parts[b].y || parts[b].x - parts[a].x || a - b; });
+      var rows = [], row = null, order = [];
+      at.forEach(function (j) {
+        if (!row || parts[j].y - row.y > tol) { row = { y: parts[j].y, at: [] }; rows.push(row); }
+        row.at.push(j);
+      });
+      rows.forEach(function (r) {
+        r.at.sort(function (a, b) { return parts[b].x - parts[a].x || parts[a].y - parts[b].y || a - b; });
+        order = order.concat(r.at);
+      });
+      var no = [], nth = [], of = [], seen = [];
+      parts.forEach(function (p) { var k = p.q >> 2; of[k] = (of[k] || 0) + 1; });
+      order.forEach(function (j, n) { var k = parts[j].q >> 2; seen[k] = (seen[k] || 0) + 1; no[j] = n + 1; nth[j] = seen[k]; });
+      return { no: no, nth: nth, of: of, total: parts.length };
+    }
+
+    /** The comment in front of a part: its place among the parts of its program in the layout, and how many there are. */
+    function partLabel(p, n, count, tail) {
+      var at = layout ? layout.parts.indexOf(p) : -1;
+      if (at >= 0) { n = layout.num.nth[at] - 1; count = layout.num.of[p.q >> 2]; }
+      return '(Part ' + (n + 1) + ' of ' + count + tail + ')';
+    }
+    /**
+     * Whether the lines of a part move Z themselves. Then each part brings Z back down on its own (a plunge),
+     * so the lift after it is needed to travel safely, and it is kept in laser mode too. The programs that
+     * set Z once, before the first cut, are the ones that are left at one height.
+     */
+    function movesZ(prog, s) {
+      if (s.zIn === undefined) {
+        var st = copyState(s.start), has = false;
+        for (var i = s.a; i <= s.b && !has; i++) { var r = readLine(prog.lines[i], st); if (!r.special && r.has.Z !== undefined) has = true; }
+        s.zIn = has;
+      }
+      return s.zIn;
+    }
+    function liftOf(prog, safeZmm) { return prog.clearZ !== null ? 'G0 Z' + num(prog.clearZ, prog.inches) : 'G53 G0 Z' + num(safeZmm / (prog.inches ? 25.4 : 1), prog.inches); }
+    function changesTool(prog, s) { return readLine(prog.lines[s.from], { motion: 0, abs: true, plane: 17 }).m6; }
+    function cuttingSegs(prog) { return prog.segs.filter(function (s) { return s.a >= 0; }); }
+
+    /**
+     * One copy of what a segment cuts. restore: 0 when nothing came before it, 1 after another
+     * copy of the same segment (plane and feed put back if the copy changed them), 2 after
+     * something else, when they have to be said again.
+     */
+    function cutPart(out, prog, s, p, label, restore, lift, f) {
+      out.push(label);
+      if (restore === 2) {
+        out.push('G' + s.start.plane);
+        if (s.start.f) out.push(s.start.f);
+      } else if (restore) {
+        if (s.start.plane !== s.end.plane) out.push('G' + s.start.plane);
+        if (s.start.f && s.start.f !== s.end.f) out.push(s.start.f);
+      }
+      Array.prototype.push.apply(out, placeLines(prog, s, p, f));
+      if (s.end.motion > 3) out.push('G80');
+      out.push('G90', holdZ && !movesZ(prog, s) ? LIFT + lift : lift);
+    }
+
+    /** All the copies of one program, each tool once (byTool), or each part finished before the next. */
+    function cutAll(out, prog, use, safeZmm, byTool, f) {
+      var lift = liftOf(prog, safeZmm), copy = function (from, to, keepEnd) { copyLines(out, prog, from, to, keepEnd); };
+      var cut = function (s, p, n) { cutPart(out, prog, s, p, partLabel(p, n, use.length, ''), n ? 1 : 0, lift, f); };
+      var cutting = cuttingSegs(prog), first = prog.segs.indexOf(cutting[0]), last = prog.segs.indexOf(cutting[cutting.length - 1]);
       // Going back to the first tool needs its number; without one the parts stay sorted.
       if (byTool !== false || cutting.length < 2 || !(cutting[0].tool > 0)) {
         prog.segs.forEach(function (s) {
-          if (s.a < 0) { copyLines(s.from, s.to, true); return; }
-          copyLines(s.from, s.a - 1, true);
+          if (s.a < 0) { copy(s.from, s.to, true); return; }
+          copy(s.from, s.a - 1, true);
           use.forEach(function (p, n) { cut(s, p, n); });
           if (!s.end.abs) out.push('G91');
-          copyLines(s.b + 1, s.to, true);
+          copy(s.b + 1, s.to, true);
         });
-        return out.join('\n');
+        return;
       }
-      prog.segs.forEach(function (s, i) { if (i < first) copyLines(s.from, s.to, true); });
+      prog.segs.forEach(function (s, i) { if (i < first) copy(s.from, s.to, true); });
       use.forEach(function (p, n) {
         var done = n === use.length - 1;
         for (var i = first; i <= last; i++) {
           var s = prog.segs[i];
-          if (s.a < 0) { copyLines(s.from, s.to, false); continue; }
+          if (s.a < 0) { copy(s.from, s.to, false); continue; }
           if (n && i === first) {
             out.push('G90', 'G17');
-            if (!readLine(prog.lines[s.from], { motion: 0, abs: true, plane: 17 }).m6) out.push('M6 T' + s.tool);
+            if (!changesTool(prog, s)) out.push('M6 T' + s.tool);
           }
-          copyLines(s.from, s.a - 1, true);
+          copy(s.from, s.a - 1, true);
           cut(s, p, n);
           if (!s.end.abs) out.push('G91');
-          copyLines(s.b + 1, s.to, done);
+          copy(s.b + 1, s.to, done);
         }
       });
-      prog.segs.forEach(function (s, i) { if (i > last) copyLines(s.from, s.to, true); });
-      return out.join('\n');
+      prog.segs.forEach(function (s, i) { if (i > last) copy(s.from, s.to, true); });
+    }
+
+    /**
+     * The order to use the tools in when several programs share them: each program keeps
+     * its own order of tools, and a tool they have in common is changed to once. Null when
+     * that can't be done safely: a program that does not change tool itself, uses one tool
+     * twice, has something else between its cuts, or one that wants two tools the other way round.
+     */
+    function toolOrder(used) {
+      var order = [];
+      for (var u = 0; u < used.length; u++) {
+        var prog = used[u].prog, cut = cuttingSegs(prog), seen = {}, pos = 0;
+        if (prog.segs.indexOf(cut[cut.length - 1]) - prog.segs.indexOf(cut[0]) + 1 !== cut.length) return null;
+        for (var i = 0; i < cut.length; i++) {
+          var t = cut[i].tool;
+          if (!(t > 0) || seen[t] || !changesTool(prog, cut[i])) return null;
+          seen[t] = true;
+          var at = order.indexOf(t);
+          if (at < 0) order.splice(pos++, 0, t);
+          else if (at < pos) return null;
+          else pos = at + 1;
+        }
+      }
+      return order;
+    }
+
+    /** A line without its tool change, for a tool that is in the spindle already. Null if nothing is left. */
+    function withoutChange(line) {
+      var r = readLine(line, { motion: 0, abs: true, plane: 17 });
+      if (!r.m6) return line;
+      var text = r.words.filter(function (w) { return w.l !== 'T' && !(w.l === 'M' && w.v === 6); }).map(function (w) { return w.t; }).join(' ') + (r.note ? ' ' + r.note : '');
+      return text.trim() ? text : null;
+    }
+
+    /** Several programs, one tool at a time: every part that needs a tool is cut before the next tool. */
+    function cutByTool(out, used, tools, mixed, safeZmm, label) {
+      var first = used[0].prog, firstCut = first.segs.indexOf(cuttingSegs(first)[0]), groups = 0, last = null;
+      first.segs.forEach(function (s, i) { if (i < firstCut) copyLines(out, first, s.from, s.to, true); });
+      tools.forEach(function (tool) {
+        var loaded = false;
+        used.forEach(function (u) {
+          var prog = u.prog, s = cuttingSegs(prog).filter(function (c) { return c.tool === tool; })[0], lead = [], lift = liftOf(prog, safeZmm);
+          if (!s) return;
+          out.push('(' + label(u.k) + ')');
+          if (mixed) out.push(prog.inches ? 'G20' : 'G21');
+          copyLines(lead, prog, s.from, s.a - 1, true);
+          lead.forEach(function (line) { var l = loaded ? withoutChange(line) : line; if (l !== null) out.push(l); });
+          u.use.forEach(function (p, n) {
+            cutPart(out, prog, s, p, partLabel(p, n, u.use.length, ' - ' + label(u.k)), n ? 1 : groups ? 2 : 0, lift, u.scale);
+          });
+          if (!s.end.abs) out.push('G91');
+          copyLines(out, prog, s.b + 1, s.to, false);
+          loaded = true; groups++; last = { prog: prog, seg: s };
+        });
+      });
+      // The last program ends the job: what comes after its last cut, or else its end code.
+      var cuts = cuttingSegs(last.prog), after = last.prog.segs.slice(last.prog.segs.indexOf(cuts[cuts.length - 1]) + 1);
+      if (after.length) after.forEach(function (s) { copyLines(out, last.prog, s.from, s.to, true); });
+      else for (var i = last.seg.b + 1; i <= last.seg.to; i++) if (endsProgram(last.prog.lines[i])) out.push(last.prog.lines[i]);
+    }
+
+    /** Several programs, one after the other, each as it would be cut alone. Only the last one ends the job. */
+    function cutInBlocks(out, used, mixed, safeZmm, byTool, label) {
+      // A program that never changes tool is meant for the tool in the machine, so it goes first.
+      var changes = function (prog) { return cuttingSegs(prog).some(function (s) { return changesTool(prog, s); }) ? 1 : 0; };
+      var blocks = used.slice().sort(function (a, b) { return changes(a.prog) - changes(b.prog); });
+      blocks.forEach(function (u, i) {
+        var block = [];
+        if (mixed) block.push(u.prog.inches ? 'G20' : 'G21');
+        cutAll(block, u.prog, u.use, safeZmm, byTool, u.scale);
+        out.push('(' + label(u.k) + ': ' + u.use.length + (u.use.length === 1 ? ' part' : ' parts') + ')');
+        block.forEach(function (line) { if (i < blocks.length - 1 && endsProgram(line)) return; out.push(line); });
+      });
+    }
+
+    /**
+     * The program for the parts. progs is one program, or a list of them when the parts' q
+     * says which one each belongs to (q >> 2). name is the file's name, or a list of names.
+     */
+    function generate(progs, parts, name, safeZmm, byTool, scales, laser) {
+      holdZ = !!laser;
+      layout = { parts: parts, num: number(Array.isArray(progs) ? progs : [progs], parts, scales) };
+      try {
+        var lines = build(progs, parts, name, safeZmm, byTool, scales);
+        return (holdZ ? holdHeight(lines) : lines).join('\n');
+      } finally { holdZ = false; layout = null; }
+    }
+
+    /**
+     * In laser mode, the lifts between parts are left out. The one after the last cut stays, so the job
+     * still ends with the head up, and so does one that comes before a tool change.
+     */
+    function holdHeight(lines) {
+      var last = -1, i, j, out = [], plain = { motion: 0, abs: true, plane: 17 };
+      for (i = 0; i < lines.length; i++) if (lines[i].charAt(0) === LIFT) last = i;
+      for (i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        if (line.charAt(0) !== LIFT) { out.push(line); continue; }
+        var change = false;
+        if (i !== last) {
+          for (j = i + 1; j < lines.length && !/^\(Part \d/.test(lines[j]); j++) if (lines[j].charAt(0) !== LIFT && readLine(lines[j], plain).m6) change = true;
+        }
+        if (i === last || change) out.push(line.slice(1));
+      }
+      if (last >= 0) out.splice(1, 0, '(Laser: Z stays where it is between the parts)');
+      return out;
+    }
+
+    function build(progs, parts, name, safeZmm, byTool, scales) {
+      var list = Array.isArray(progs) ? progs : [progs], names = Array.isArray(name) ? name : [name], out = [];
+      var label = function (k) { return String(names[k] === undefined ? names[0] : names[k]).replace(/\(/g, '[').replace(/\)/g, ']'); };
+      var used = list.map(function (prog, k) {
+        return { prog: prog, k: k, scale: prog.canScale && scales && scales[k] > 0 ? scales[k] : 1, use: parts.filter(function (p) { return !p.skip && (p.q >> 2) === k; }) };
+      }).filter(function (u) { return u.use.length; });
+      if (!used.length) used = [{ prog: list[0], k: 0, scale: 1, use: [] }];
+      var total = used.reduce(function (n, u) { return n + u.use.length; }, 0);
+      out.push('(AutoFit: ' + total + (total === 1 ? ' part' : ' parts') + ')');
+      used.forEach(function (u) { out.push('(Source: ' + label(u.k) + ')'); });
+      if (used.length > 1) out.push('(Quantities: ' + used.map(function (u) { return u.use.length; }).join(', ') + ')');
+      if (used.some(function (u) { return u.scale !== 1; })) out.push('(Scales: ' + used.map(function (u) { return parseFloat((u.scale * 100).toFixed(2)); }).join(', ') + ')');
+      if (used.length === 1) { cutAll(out, used[0].prog, used[0].use, safeZmm, byTool, used[0].scale); return out; }
+      var mixed = used.some(function (u) { return u.prog.inches !== used[0].prog.inches; }), tools = byTool !== false && toolOrder(used);
+      if (tools) cutByTool(out, used, tools, mixed, safeZmm, label);
+      else cutInBlocks(out, used, mixed, safeZmm, byTool, label);
+      return out;
     }
 
     function outline(h) {
@@ -871,7 +1971,7 @@
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, generate: generate, outline: outline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, number: number, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -889,8 +1989,13 @@
     root.querySelector('button').onclick = closeDialog;
   }
 
-  var prog, shape, source, parts = [], bad = [], sel = null, drag = null, target = null, spot = null, view = { k: 1, ox: 0, oy: 0 };
-  var ms = {}, sender = '', imperial = false, U = 1, unit = 'mm', safeZ = -5, mat = { kind: 'rect', x: 300, y: 300, d: 300, pts: null }, reg, gap = 3, edge = 3, byTool = true, keepFile = false, busy = false, message = '';
+  // The programs being cut, each { source: { name, file, content }, prog, drawing, qty, fill }. A part's q says which: q >> 2.
+  var items = [], origin, toolList = [], shape, parts = [], bad = [], sel = null, drag = null, target = null, spot = null, view = { k: 1, ox: 0, oy: 0 };
+  // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
+  var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
+  // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
+  var appLaser = false, laserSaved = false, nested = false;
+  var ms = {}, sender = '', imperial = false, U = 1, unit = 'mm', safeZ = -5, mat = { kind: 'rect', x: 300, y: 300, d: 300, pts: null }, reg, gap = 3, edge = 3, byTool = true, keepFile = false, laser = false, busy = false, message = '';
 
   function show(mm, digits) { return String(parseFloat((mm / U).toFixed(digits === undefined ? (imperial ? 3 : 1) : digits))); }
   function triple(s) { var a = String(s || '').split(',').map(Number); return { x: a[0] || 0, y: a[1] || 0, z: a[2] || 0 }; }
@@ -908,10 +2013,30 @@
     return pts.map(function (p, i) { return (i ? 'L' : 'M') + px(p.x) + ' ' + py(p.y); }).join('') + 'Z';
   }
 
+  /** What to cut: each program, and how many (Infinity: as many as fit). */
+  function jobs() { return items.map(function (it, t) { return { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate }; }); }
+  function makeShape() { shape = items.length ? new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, nested ? items.map(function (it) { return it.fit.nest; }) : undefined) : null; }
+  /** The largest side of any part, at the size it is cut. */
+  function biggest() { return items.length ? Math.max.apply(null, items.map(function (it) { return Math.max(it.fit.w, it.fit.d); })) : 0; }
+  var SCALE_MIN = 10, SCALE_MAX = 400; // percent
+  function resize(it, f) { it.scale = it.prog.canScale ? f : 1; it.fit = AF.scaled(it.prog, it.scale, laser); }
+  /** Laser mode was switched: no bit width in any outline, or the bit's again. */
+  function refit() { items.forEach(function (it) { it.fit = AF.scaled(it.prog, it.scale, laser); }); }
+  /** A size in percent, as the field and the result's header give it; ignored when it makes no sense. */
+  function sizeTo(it, percent) { var v = Math.round(percent * 100) / 100; if (v >= SCALE_MIN && v <= SCALE_MAX) resize(it, v / 100); }
+  /** The height the programs themselves travel at above Z0, in mm; null if none says. */
+  function travelZ() {
+    var z = null;
+    items.forEach(function (it) { if (it.prog.clearZ !== null) z = Math.max(z === null ? 0 : z, it.prog.clearZ * (it.prog.inches ? 25.4 : 1)); });
+    return z;
+  }
+  function itemOf(p) { return items[p.q >> 2]; }
+  function letter(t) { return String.fromCharCode(65 + t % 26); }
+
   function arrange() {
     spot = null;
     reg = region();
-    parts = AF.arrange({ shape: shape, region: reg, bad: bad, keep: parts.filter(function (p) { return p.fixed; }), canRotate: prog.canRotate });
+    parts = shape ? AF.arrange({ shape: shape, region: reg, bad: bad, keep: parts.filter(function (p) { return p.fixed; }), jobs: jobs() }) : [];
     if (parts.indexOf(sel) < 0 && bad.indexOf(sel) < 0 && corners().indexOf(sel) < 0) sel = null;
     draw();
   }
@@ -920,7 +2045,8 @@
 
   /** Nearest free spot to where a part was dropped; back where it was if there is none. */
   function settle(p, from) {
-    var b = board(), far = Math.max(prog.w, prog.d) * 1.2, st = Math.max(0.5, far / 120);
+    if (!shape) return;
+    var b = board(), far = biggest() * 1.2, st = Math.max(0.5, far / 120);
     if (b.free(p.x, p.y, p.q, p)) return;
     for (var r = st; r <= far; r += st) for (var a = 0; a < 48; a++) {
       var x = p.x + r * Math.cos(a * Math.PI / 24), y = p.y + r * Math.sin(a * Math.PI / 24);
@@ -930,7 +2056,7 @@
   }
 
   function remember() {
-    window.__ncAutoFit = { source: source, out: window.__ncAutoFit && window.__ncAutoFit.source === source ? window.__ncAutoFit.out : null, parts: parts, bad: bad };
+    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad };
   }
 
   // ----------------------------------------------------------------- drawing
@@ -940,38 +2066,95 @@
   function at(e) { var r = $('svg').getBoundingClientRect(), z = r.width / ($('svg').clientWidth || r.width); return { x: ((e.clientX - r.left) / z - view.ox) / view.k, y: (view.oy - (e.clientY - r.top) / z) / view.k }; }
   function partAt(p) { return 'translate(' + px(p.x) + ' ' + py(p.y) + ')'; }
 
+  /** The view that shows all the material in a drawing of W by H pixels, with room round it for the size fields. */
+  function fitView(W, H) {
+    var X = reg.x1 - reg.x0, Y = reg.y1 - reg.y0;
+    var pad = mat.kind === 'free' ? [112, 112, 52, 70] : mat.kind === 'circle' ? [32, 32, 24, 72] : [112, 32, 24, 72];
+    var k = Math.min((W - pad[0] - pad[1]) / X, (H - pad[2] - pad[3]) / Y);
+    return { k: k, ox: pad[0] + (W - pad[0] - pad[1] - X * k) / 2 - reg.x0 * k, oy: pad[2] + (H - pad[2] - pad[3] + Y * k) / 2 + reg.y0 * k };
+  }
+  /** Zoom and pan are kept to where some of the material is still in sight. */
+  function holdZoom(fit, W, H) {
+    if (zoom.s <= 1) { zoom.s = 1; zoom.tx = zoom.ty = 0; return; }
+    var keep = 80, s = zoom.s, x0 = fit.ox + reg.x0 * fit.k, x1 = fit.ox + reg.x1 * fit.k, y0 = fit.oy - reg.y1 * fit.k, y1 = fit.oy - reg.y0 * fit.k;
+    zoom.tx = Math.min(W - keep - s * x0, Math.max(keep - s * x1, zoom.tx));
+    zoom.ty = Math.min(H - keep - s * y0, Math.max(keep - s * y1, zoom.ty));
+  }
+  var frame = 0;
+  /** Draws again, once, however many times the wheel or the pointer moved meanwhile. */
+  function redraw() {
+    if (frame) return;
+    frame = requestAnimationFrame(function () { frame = 0; if (alive() && $('svg')) draw(); });
+  }
+  /** Zooms by a factor, keeping the point (x, y) of the drawing, in its pixels, where it is. */
+  function zoomAt(x, y, factor) {
+    var svg = $('svg'), s = Math.min(ZOOM_MAX, Math.max(1, zoom.s * factor));
+    if (!reg || s === zoom.s) return;
+    zoom.tx = x - s * (x - zoom.tx) / zoom.s; zoom.ty = y - s * (y - zoom.ty) / zoom.s; zoom.s = s;
+    holdZoom(fitView(svg.clientWidth, svg.clientHeight), svg.clientWidth, svg.clientHeight);
+    redraw();
+  }
+  function zoomUi() {
+    var s = zoom.s;
+    $('zlevel').textContent = Math.round(s * 100) + '%';
+    $('zout').disabled = $('zfit').disabled = s <= 1; $('zin').disabled = s >= ZOOM_MAX;
+    $('bed').classList.toggle('af-zoomed', s > 1);
+  }
+
   function draw() {
     var svg = $('svg'), W = svg.clientWidth, H = svg.clientHeight;
+    if (menuFor && parts.indexOf(menuFor) < 0) closeMenu();
     remember();
     if (!W || !H) return;
     var X = reg.x1 - reg.x0, Y = reg.y1 - reg.y0, o = '', i;
-    // Room round the material for its size fields.
-    var pad = mat.kind === 'free' ? [112, 112, 52, 70] : mat.kind === 'circle' ? [32, 32, 24, 72] : [112, 32, 24, 72];
-    var k = Math.min((W - pad[0] - pad[1]) / X, (H - pad[2] - pad[3]) / Y);
-    view = { k: k, ox: pad[0] + (W - pad[0] - pad[1] - X * k) / 2 - reg.x0 * k, oy: pad[2] + (H - pad[2] - pad[3] + Y * k) / 2 + reg.y0 * k };
+    var fit = fitView(W, H);
+    holdZoom(fit, W, H);
+    view = { k: fit.k * zoom.s, ox: fit.ox * zoom.s + zoom.tx, oy: fit.oy * zoom.s + zoom.ty };
+    var k = view.k;
     var grid = 50; while (grid * k < 26) grid *= 2;
+    // Zoomed in, the grid gets finer.
+    if (zoom.s > 1) [25, 10, 5, 2, 1, 0.5].forEach(function (g) { if (grid * k > 110 && g < grid) grid = g; });
     for (i = view.ox % (grid * k) - grid * k; i < W; i += grid * k) o += '<path d="M' + i + ' 0V' + H + '" stroke="var(--af-line)" opacity=".5"/>';
     for (i = view.oy % (grid * k) - grid * k; i < H; i += grid * k) o += '<path d="M0 ' + i + 'H' + W + '" stroke="var(--af-line)" opacity=".5"/>';
-    o += '<defs><clipPath id="af-clip"><path class="af-mat" d="' + matPath() + '"/></clipPath><g id="af-one">';
+    o += '<defs><clipPath id="af-clip"><path class="af-mat" d="' + matPath() + '"/></clipPath>';
     var d = function (pts) { return pts.map(function (p, n) { return (n ? 'L' : 'M') + (p.x * k).toFixed(1) + ' ' + (-p.y * k).toFixed(1); }).join(''); };
-    o += '<path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + d(AF.outline(prog.h)) + 'Z"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + drawing.map(d).join('') + '"/></g></defs>';
+    items.forEach(function (it, t) {
+      var f = it.scale, big = function (pts) { return d(f === 1 ? pts : pts.map(function (p) { return { x: p.x * f, y: p.y * f }; })); };
+      o += '<g id="af-one' + t + '"><path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + (nested && it.fit.nest ? AF.nestOutline(it.fit.nest).map(function (o) { return d(o) + 'Z'; }).join('') : d(AF.outline(it.fit.h)) + 'Z') + '"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + it.drawing.map(big).join('') + '"/></g>';
+    });
+    o += '</defs>';
     o += '<path class="af-mat" d="' + matPath() + '" fill="var(--af-wood)"/><g clip-path="url(#af-clip)">';
-    for (i = 11; i < Y * k; i += 11) {
+    // Only the grain that can be seen: zoomed in, the material is far larger than the drawing.
+    for (i = Math.max(11, Math.ceil((py(reg.y0) - H - 12) / 11) * 11); i < Y * k && i <= py(reg.y0) + 12; i += 11) {
       var w = Math.sin(i * 0.21) * 5, gy = py(reg.y0) - i, gx = px(reg.x0), gw = X * k;
       o += '<path d="M' + gx + ' ' + gy + 'C' + (gx + gw * 0.3) + ' ' + (gy + w) + ' ' + (gx + gw * 0.6) + ' ' + (gy - w) + ' ' + (gx + gw) + ' ' + (gy + w / 2) + '" fill="none" stroke="var(--af-grain)"/>';
     }
     o += '</g>';
+    if (!items.length) {
+      var mx = px((reg.x0 + reg.x1) / 2), my = py((reg.y0 + reg.y1) / 2), halo = 'paint-order:stroke;stroke:var(--af-wood);stroke-width:5px';
+      o += '<text x="' + mx + '" y="' + (my - 4) + '" text-anchor="middle" font-size="20" font-weight="700" style="' + halo + '">Nothing to cut yet</text>' +
+        '<text x="' + mx + '" y="' + (my + 22) + '" text-anchor="middle" font-size="15" style="' + halo + '">Add a part from the list at the left</text>';
+    }
     bad.forEach(function (b, n) {
       var r = b.r * k;
       o += '<g class="af-item" data-b="' + n + '" transform="' + partAt(b) + '"><circle r="' + Math.max(r, 22) + '" fill="transparent"/><circle r="' + r + '" fill="var(--af-knot)" stroke="var(--af-ring)" stroke-width="2"/>' +
         '<ellipse rx="' + r * 0.62 + '" ry="' + r * 0.5 + '" fill="none" stroke="var(--af-ring)"/><ellipse rx="' + r * 0.28 + '" ry="' + r * 0.2 + '" fill="none" stroke="var(--af-ring)"/>' +
         (sel === b ? '<circle r="' + (r + 4) + '" fill="none" stroke="var(--color-text-primary)" stroke-width="2.5"/>' : '') + '</g>';
     });
-    var n = 0, label = Math.min(prog.w, prog.d) * k > 22;
+    // Every part says which it is: its place among the parts of its own program (B-3) and its place among
+    // all of them (14 of 36). The numbers go from the lower right to the upper left, and a part that is
+    // omitted keeps its number, so the numbers on the material stay the same whatever is left out.
+    var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), n = 0, several = items.length > 1,
+      room = items.map(function (it) { return Math.min(it.fit.w, it.fit.d) * k; });
     parts.forEach(function (p, idx) {
+      var t = p.q >> 2, txt = '', first = several ? letter(t) + '-' + N.nth[idx] : String(N.no[idx]), second = several ? N.no[idx] + ' of ' + N.total : 'of ' + N.total;
       if (!p.skip) n++;
-      o += '<g class="af-item' + (p.skip ? ' af-off' : '') + (sel === p ? ' af-sel' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
-        '<use href="#af-one" transform="rotate(' + -90 * p.q + ')"/>' + (label ? '<text y="5" text-anchor="middle" font-size="15" font-weight="600">' + n + '</text>' : '') + '</g>';
+      if (room[t] > 60) txt = '<text text-anchor="middle" font-size="15" font-weight="700"><tspan x="0" y="-1">' + first + '</tspan><tspan x="0" dy="15" font-size="12" font-weight="600">' + second + '</tspan></text>';
+      else if (room[t] > 30) txt = '<text y="5" text-anchor="middle" font-size="14" font-weight="700">' + first + '</text>';
+      else if (room[t] > 22) txt = '<text y="5" text-anchor="middle" font-size="13" font-weight="700">' + (several ? letter(t) : N.no[idx]) + '</text>';
+      o += '<g class="af-item af-k' + t % 8 + (p.skip ? ' af-off' : '') + (sel === p ? ' af-sel' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
+        '<use href="#af-one' + t + '" transform="rotate(' + -90 * (p.q & 3) + ')"/>' + txt +
+        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g></g>';
     });
     // Work zero with the X red, Y green arrows used everywhere in ncSender.
     o += '<g transform="' + partAt({ x: 0, y: 0 }) + '" pointer-events="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
@@ -992,9 +2175,9 @@
     svg.innerHTML = o;
     dims();
     var go = $('go');
-    go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : 'No room for a part';
+    go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : !items.length ? 'Add a part' : allOff() ? 'All parts are at 0' : 'No room for a part';
     go.disabled = !n || busy;
-    drawSpindle(); bar();
+    zoomUi(); drawSpindle(); tally(); bar();
   }
 
   /** What can be typed on the drawing: a value, where its field goes, and how to apply it. */
@@ -1029,6 +2212,8 @@
   /** Places the size fields. They are reused, so one being typed in keeps its focus. */
   function dims() {
     var box = $('dims'), list = sizes(), lines = '';
+    // The size fields belong to the whole material; zoomed in they would be somewhere out of sight.
+    box.style.display = zoom.s > 1 ? 'none' : '';
     while (box.children.length > list.length) box.lastChild.remove();
     list.forEach(function (d, i) {
       var l = box.children[i];
@@ -1051,7 +2236,7 @@
         [0, 2].forEach(function (e) { lines += 'M' + (d.line[e] - t[0]) + ' ' + (d.line[e + 1] - t[1]) + 'L' + (d.line[e] + t[0]) + ' ' + (d.line[e + 1] + t[1]); });
       }
     });
-    if ($('dimlines')) $('dimlines').setAttribute('d', lines);
+    if ($('dimlines')) $('dimlines').setAttribute('d', zoom.s > 1 ? '' : lines);
   }
   function typed(i, f) {
     if (f.value === f.dataset.was) return;
@@ -1093,6 +2278,45 @@
     $('mark').disabled = !(spot ? onMat(spot) : ms.connected && ms.status === 'Idle' && onMat(s));
   }
 
+  // ------------------------------------------------------------ one part: omit it, or cut only it
+
+  function canTurn(p) { return !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
+  function rotatePart(p) {
+    var from = { x: p.x, y: p.y, q: p.q };
+    p.q = (p.q & ~3) | ((p.q + 1) & 3); p.fixed = true; settle(p, from); draw();
+  }
+  /** An omitted part is not cut, but stays where it is, with its number, and the others stay too. */
+  function omit(p, on) { p.skip = on; p.fixed = true; }
+
+  var menuFor = null;
+  function closeMenu() { var m = $('menu'); if (m) m.hidden = true; menuFor = null; }
+  /** The menu of one part, with its number at the top, near the point (cx, cy) of the screen. */
+  function openMenu(p, cx, cy) {
+    var m = $('menu'), at = parts.indexOf(p);
+    if (!m || at < 0) return;
+    sel = p; spot = null; menuFor = p;
+    var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; }));
+    m.textContent = '';
+    var head = document.createElement('h3');
+    head.textContent = (items.length > 1 ? letter(p.q >> 2) + '-' + N.nth[at] + ' · ' : '') + N.no[at] + ' of ' + N.total + (p.skip ? ' · omitted' : '');
+    m.appendChild(head);
+    var add = function (text, fn) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = text;
+      b.addEventListener('click', function () { closeMenu(); fn(); });
+      m.appendChild(b);
+    };
+    add(p.skip ? 'Put this part back' : 'Omit this part', function () { omit(p, !p.skip); draw(); });
+    if (!p.skip && parts.some(function (q) { return q !== p && !q.skip; })) add('Cut only this part', function () { parts.forEach(function (q) { omit(q, q !== p); }); draw(); });
+    if (parts.some(function (q) { return q !== p && q.skip; })) add('Put all omitted parts back', function () { parts.forEach(function (q) { if (q.skip) omit(q, false); }); draw(); });
+    if (canTurn(p)) add('Rotate', function () { rotatePart(p); });
+    m.hidden = false;
+    var bed = $('bed').getBoundingClientRect();
+    m.style.left = Math.max(6, Math.min(cx - bed.left + 8, bed.width - m.offsetWidth - 6)) + 'px';
+    m.style.top = Math.max(6, Math.min(cy - bed.top + 8, bed.height - m.offsetHeight - 6)) + 'px';
+    draw();
+  }
+
   var barKey = '';
   function bar(force) {
     if (drag) return;
@@ -1117,14 +2341,17 @@
         mat.pts = tries[0]; sel = null; changed();
       }]);
     } else if (parts.indexOf(sel) >= 0) {
-      hint = sel.skip ? 'This part will not be cut' : 'Drag to move this part';
-      if (!sel.skip && prog.canRotate && !shape.round) acts.push(['Rotate', function () {
-        var from = { x: sel.x, y: sel.y, q: sel.q };
-        sel.q = (sel.q + 1) % 4; sel.fixed = true; settle(sel, from); draw();
-      }]);
-      acts.push([sel.skip ? 'Put back' : 'Remove', function () { sel.skip = !sel.skip; sel.fixed = true; draw(); }]);
+      hint = (items.length > 1 ? itemOf(sel).source.name + ': ' : '') + (sel.skip ? 'Omitted: not cut, but its place and number stay' : 'Drag to move this part. The dots, a right click or a long press open its menu');
+      if (canTurn(sel)) acts.push(['Rotate', function () { rotatePart(sel); }]);
+      acts.push([sel.skip ? 'Put back' : 'Omit', function () { omit(sel, !sel.skip); draw(); }]);
     } else {
-      hint = parts.length ? spot ? 'X ' + show(spot.x) + ', Y ' + show(spot.y) : mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.' : 'This part is ' + show(prog.w) + ' \u00d7 ' + show(prog.d) + ' ' + unit + '. It does not fit on the material.';
+      if (!items.length) hint = 'Add a part to begin: pick a program from File Manager, or upload one from this computer.';
+      else if (!parts.length && allOff()) hint = 'Every part is set to 0, so nothing is cut. Raise a count, or turn on Fill.';
+      else if (!parts.length) hint = items.length > 1 ? 'None of these parts fit on the material.' : 'This part is ' + show(items[0].fit.w) + ' \u00d7 ' + show(items[0].fit.d) + ' ' + unit + '. It does not fit on the material.';
+      else if (spot) hint = 'X ' + show(spot.x) + ', Y ' + show(spot.y);
+      else if (nestNote()) hint = nestNote();
+      else if (zoom.s > 1) hint = 'Zoomed in. Drag the background to move around. Fit shows all the material.';
+      else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.';
       if (parts.some(function (p) { return p.fixed; })) acts.push(['Arrange again', function () { unpin(); sel = null; arrange(); }]);
       if (bad.length) acts.push(['Clear bad areas', function () { unpin(); bad = []; sel = null; arrange(); }]);
     }
@@ -1165,7 +2392,7 @@
     if (!ms.homed && (ms.homingCycle & 4)) { target = null; say('Home the machine to move the spindle from here. The jog buttons work without it.'); drawSpindle(); return; }
     // Without homing the machine's safe height means nothing, so lift to the height
     // the program itself travels at, above Z0.
-    var wco = triple(ms.WCO), high = prog.clearZ === null ? 10 : Math.max(5, prog.clearZ * (prog.inches ? 25.4 : 1));
+    var wco = triple(ms.WCO), clear = travelZ(), high = clear === null ? 10 : Math.max(5, clear);
     var up = ms.homed ? triple(ms.MPos).z < safeZ - 0.01 : spindle().z < high - 0.01;
     var lift = ms.homed ? 'G53 G21 G90 Z' + f3(safeZ) : 'G21 G90 Z' + f3(high), xy = Math.min(feed('X', 1e9), feed('Y', 1e9));
     var mine = target = { x: p.x, y: p.y };
@@ -1181,7 +2408,7 @@
     var was = ms.status;
     if (s.machineState) for (var k in s.machineState) ms[k] = s.machineState[k];
     if (s.senderStatus) sender = s.senderStatus;
-    if (!prog || !$('svg')) return;
+    if (!$('svg')) return;
     if (target && !(drag && drag.o === target)) {
       var p = spindle();
       if (was === 'Jog' && ms.status !== 'Jog' || Math.hypot(p.x - target.x, p.y - target.y) < 0.05) target = null;
@@ -1200,7 +2427,348 @@
 
   // --------------------------------------------------------------------- page
 
-  var drawing = [];
+  function base(p) { return String(p || '').split(/[\\/]/).pop(); }
+
+  // ------------------------------------------------------------ the programs being cut
+
+  function diameterOf(t, fromComment) {
+    if (fromComment) return fromComment;
+    var hit = toolList.filter(function (x) { return x.toolId === t; })[0] || toolList.filter(function (x) { return x.toolId == null && x.toolNumber === t; })[0];
+    return hit ? hit.diameter : null;
+  }
+
+  /** A program read for use here: { item } or { error }. Programs have to be cut one after the other without trouble. */
+  function makeItem(src) {
+    if (/^\s*\(AutoFit: /.test(src.content)) return { error: 'This is an AutoFit result. Use the program for a single part.' };
+    var read = AF.readProgram(src.content, diameterOf, ms.tool);
+    if (read.error) return { error: read.error };
+    var clash = AF.compatible(items.map(function (it) { return it.prog; }).concat(read));
+    if (clash) return { error: clash };
+    return { item: { source: src, prog: read, drawing: thin(read.strokes), qty: 1, fill: false, scale: 1, fit: AF.scaled(read, 1, laser) } };
+  }
+
+  function headline() {
+    if (!items.length) { $('prog').textContent = 'Add the parts to cut.'; return; }
+    var it = items[0], p = it.prog;
+    if (items.length > 1) { $('prog').textContent = items.length + ' programs: ' + items.map(function (i) { return i.source.name; }).join(', '); return; }
+    var bits = laser ? 'laser, outlines touch' : p.guessed ? 'bit size not known, using ' + show(6.35, 3) + ' ' + unit : p.bits.length === 1 ? show(p.bits[0], 3) + ' ' + unit + ' bit' : p.bits.length + ' bits';
+    $('prog').textContent = it.source.name + (it.scale !== 1 ? ' at ' + pct(it.scale) : '') + ', ' + show(it.fit.w) + ' × ' + show(it.fit.d) + ' ' + unit + ', ' + bits;
+  }
+
+  /** A program was added or taken away: everything is laid out again. */
+  function itemsChanged() { origin = items.length ? items[0].source : null; unpin(); sel = null; makeShape(); headline(); partsRow(); arrange(); }
+
+  var qtyTimer, resized = false;
+  /** Counts and sizes are changed a tap at a time; lay out once the taps stop. */
+  function later(sizeChanged) {
+    clearTimeout(qtyTimer);
+    resized = resized || !!sizeChanged;
+    qtyTimer = setTimeout(function () {
+      if (!alive()) return;
+      if (resized) makeShape();
+      resized = false; unpin(); sel = null; arrange();
+    }, 160);
+  }
+  function pct(f) { return parseFloat((f * 100).toFixed(2)) + '%'; }
+  function chipTitle(it) {
+    var p = it.prog;
+    return it.source.name + (it.scale !== 1 ? ' at ' + pct(it.scale) : '') + ', ' + show(it.fit.w) + ' × ' + show(it.fit.d) + ' ' + unit + (laser ? ', laser' : p.guessed ? ', bit size not known' : ', ' + (p.bits.length === 1 ? show(p.bits[0], 3) + ' ' + unit + ' bit' : p.bits.length + ' bits'));
+  }
+  /** When Nest is on: a part that can't be nested, and why. The empty string when there is nothing to say. */
+  function nestNote() {
+    if (!nested) return '';
+    var no = items.filter(function (it) { return !it.fit.nest && it.prog.nestWhy && it.prog.nestWhy !== 'convex'; })[0];
+    if (!no) return '';
+    var why = no.prog.nestWhy === 'complex' ? 'its outline is too detailed to nest' : no.prog.nestWhy === 'big' ? 'its program is too large to nest' : 'it has no closed outline to nest';
+    return (items.length > 1 ? no.source.name : 'This part') + ': ' + why + ', so it is placed by its convex outline.';
+  }
+  /** Every part is set to 0, so none is cut. */
+  function allOff() { return items.length > 0 && items.every(function (it) { return !it.fill && it.qty === 0; }); }
+  function placed(t) { return parts.filter(function (p) { return !p.skip && p.q >> 2 === t; }).length; }
+
+  /** One card for each program: its letter and colour, how many, its size, Fill, and a way to take it out. */
+  function partsRow() {
+    var box = $('parts');
+    box.textContent = '';
+    if (!items.length) {
+      var none = document.createElement('div');
+      none.className = 'af-empty';
+      none.innerHTML = '<p>No parts yet. Add the programs to cut, from File Manager or from this computer.</p><button type="button" class="af-add">+ Add part</button>';
+      none.querySelector('button').onclick = openPick;
+      box.appendChild(none);
+      tally();
+      return;
+    }
+    items.forEach(function (it, t) {
+      var chip = document.createElement('div'), p = it.prog, pick = function (s) { return chip.querySelector(s); };
+      chip.className = 'af-chip af-k' + t % 8 + (!it.fill && it.qty === 0 ? ' af-zero' : '');
+      chip.innerHTML = '<div class="af-r1"><i class="af-tag"></i><span class="af-pn"></span><span class="af-got" aria-live="polite"></span><button type="button" class="af-x">✕</button></div>' +
+        '<div class="af-r2"><span class="af-qty"><button type="button" aria-label="One fewer">−</button>' +
+        '<label class="af-num"><input type="number" min="0" max="' + AF.MAX_PARTS + '" step="1" inputmode="numeric"></label><button type="button" aria-label="One more">+</button></span>' +
+        '<div class="af-num af-size" title="Size of the part. The toolpath is made bigger or smaller; the bit stays as it is."><input type="number" min="' + SCALE_MIN + '" max="' + SCALE_MAX + '" step="1" inputmode="decimal">%' +
+        '<span class="af-arrows"><button type="button" class="af-up" aria-label="Bigger" tabindex="-1">▲</button><button type="button" class="af-dn" aria-label="Smaller" tabindex="-1">▼</button></span></div>' +
+        '<button type="button" class="af-switch" role="switch">Fill<i></i></button></div>';
+      pick('.af-tag').textContent = letter(t);
+      pick('.af-pn').textContent = it.source.name;
+      pick('.af-pn').title = chipTitle(it);
+      var input = pick('.af-qty input'), buttons = chip.querySelectorAll('.af-qty button');
+      input.value = it.qty; input.setAttribute('aria-label', 'How many of ' + it.source.name + ' (0 leaves it out)');
+      var setQty = function (v) { it.qty = Math.max(0, Math.min(AF.MAX_PARTS, Math.round(v))); input.value = it.qty; chip.classList.toggle('af-zero', !it.fill && it.qty === 0); later(); };
+      input.addEventListener('input', function () { var v = parseFloat(input.value); if (v >= 0) setQty(v); });
+      input.addEventListener('blur', function () { input.value = it.qty; });
+      input.addEventListener('focus', function () { input.select(); });
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
+      buttons[0].onclick = function () { setQty(it.qty - 1); };
+      buttons[1].onclick = function () { setQty(it.qty + 1); };
+      // Size, in percent: a little more or less can make another part fit. Up and down: 1 per cent, with Shift 0.1.
+      var size = pick('.af-size'), sizeIn = size.querySelector('input'), shown = function () { return parseFloat((it.scale * 100).toFixed(2)); };
+      sizeIn.value = shown(); sizeIn.setAttribute('aria-label', 'Size of ' + it.source.name + ' in percent');
+      size.classList.toggle('af-changed', it.scale !== 1);
+      var resized = function (v) {
+        sizeTo(it, v);
+        size.classList.toggle('af-changed', it.scale !== 1);
+        pick('.af-pn').title = chipTitle(it);
+        if (items.length === 1) headline();
+        later(true);
+      };
+      var nudge = function (by) {
+        if (sizeIn.disabled) return;
+        resized(Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.round((shown() + by) * 100) / 100)));
+        sizeIn.value = shown();
+      };
+      if (!p.canScale) {
+        size.classList.add('af-off'); size.title = 'This program has arcs that are not flat, so it cannot be made bigger or smaller.';
+        sizeIn.disabled = true; size.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+      }
+      sizeIn.addEventListener('input', function () { var v = parseFloat(sizeIn.value); if (v >= SCALE_MIN && v <= SCALE_MAX) resized(v); });
+      sizeIn.addEventListener('blur', function () { sizeIn.value = shown(); });
+      sizeIn.addEventListener('focus', function () { sizeIn.select(); });
+      sizeIn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') sizeIn.blur();
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); nudge((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 0.1 : 1)); }
+      });
+      size.querySelector('.af-up').onclick = function (e) { nudge(e.shiftKey ? 0.1 : 1); };
+      size.querySelector('.af-dn').onclick = function (e) { nudge(e.shiftKey ? -0.1 : -1); };
+      var fill = pick('.af-switch');
+      fill.title = 'Fill: this part takes its share of the room that is left, the same number of each part on Fill. Turned off, the count goes back to what it was.';
+      fill.setAttribute('aria-checked', it.fill);
+      fill.onclick = function () {
+        // Parts on Fill share what is left, the same number of each. The count is not touched while a part is on Fill,
+        // so turned off again it is the number it was before.
+        it.fill = !it.fill;
+        unpin(); sel = null; partsRow(); arrange();
+      };
+      var x = pick('.af-x');
+      x.setAttribute('aria-label', 'Remove ' + it.source.name);
+      x.onclick = function () { items.splice(t, 1); itemsChanged(); };
+      box.appendChild(chip);
+    });
+    tally();
+  }
+
+  /**
+   * The top of the column: only the total, how many parts are on the material of all that were asked for. How many of
+   * each part is on its own card. A part on Fill was asked for as many as fit, so it never falls short.
+   */
+  function overview() {
+    var line = $('ovl'), note = $('ovt');
+    if (!line) return;
+    line.className = 'af-ovl af-ovh';
+    if (!items.length) { line.textContent = 'Parts'; note.textContent = ''; return; }
+    var got = 0, asked = 0, short = false;
+    items.forEach(function (it, t) {
+      var n = placed(t), gone = parts.filter(function (p) { return p.skip && p.q >> 2 === t; }).length;
+      got += n; asked += it.fill ? n : it.qty;
+      if (!it.fill && n + gone < it.qty) short = true;
+    });
+    line.textContent = got + ' of ' + asked;
+    line.title = 'Parts on the material, of all that were asked for. A part on Fill is asked for as many as fit.';
+    line.classList.toggle('af-less', short);
+    note.textContent = 'parts on the material';
+  }
+
+  /** How many of each are on the material now. Red when there was no room for all that were asked for. */
+  function tally() {
+    overview();
+    var box = $('parts');
+    if (!box || !items.length || box.children.length !== items.length) return;
+    items.forEach(function (it, t) {
+      var chip = box.children[t], got = placed(t), gone = parts.filter(function (p) { return p.skip && p.q >> 2 === t; }).length, el = chip.querySelector('.af-got');
+      el.textContent = (it.fill ? got + ' fit' : it.qty === 0 ? 'off' : got + ' of ' + it.qty) + (gone && it.qty !== 0 ? ', ' + gone + ' omitted' : '');
+      el.classList.toggle('af-less', !it.fill && got + gone < it.qty);
+      chip.querySelector('.af-qty').classList.toggle('af-fill', it.fill);
+    });
+  }
+
+  // ------------------------------------------------------------ choosing programs to add
+
+  // File Manager as ncSender shows it: folders to open, columns to sort by, a search, and Upload.
+  var reading = {}, tree = [], openDirs = {}, sortBy = 'name', sortUp = true, here = '', fileCount = 0;
+  var KINDS = '.nc,.gcode,.gc,.ngc,.tap,.txt';
+
+  function pickMsg(text, bad) {
+    var el = $('pickmsg');
+    el.textContent = text || '';
+    if (bad) el.setAttribute('data-bad', ''); else el.removeAttribute('data-bad');
+  }
+  function whenOf(v) { var t = typeof v === 'number' ? v : Date.parse(v); return t > 0 ? t : 0; }
+  /** The folders and files ncSender lists, with plain paths. What AutoFit made is not a part, so its folder is left out. */
+  function readTree(nodes, top) {
+    var out = [];
+    (nodes || []).forEach(function (n) {
+      var path = String(n.path || n.name || '').replace(/\\/g, '/').replace(/^\//, '');
+      if (n.type === 'folder') { if (!(top && path === 'AutoFit')) out.push({ folder: true, name: n.name || base(path), path: path, kids: readTree(n.children, false), size: 0, time: whenOf(n.uploadedAt) }); }
+      else if (n.type === 'file') out.push({ folder: false, name: n.name || base(path), path: path, kids: null, size: Number(n.size) || 0, time: whenOf(n.uploadedAt) });
+    });
+    return out;
+  }
+  function countFiles(nodes) { return nodes.reduce(function (n, x) { return n + (x.folder ? countFiles(x.kids) : 1); }, 0); }
+  function loadTree() {
+    return getJson('/api/gcode-files').then(function (r) { tree = readTree(r && r.tree, true); fileCount = countFiles(tree); });
+  }
+  /** Folders first; then by the column chosen, the way round chosen. */
+  function order(a, b) {
+    if (a.folder !== b.folder) return a.folder ? -1 : 1;
+    var byName = a.name.toLowerCase().localeCompare(b.name.toLowerCase(), undefined, { numeric: true }), way = sortUp ? 1 : -1;
+    if (a.folder) return byName * (sortBy === 'name' ? way : 1);
+    return (sortBy === 'name' ? byName : (sortBy === 'size' ? a.size - b.size : a.time - b.time) || byName) * way;
+  }
+  /** What to list: a folder is followed by what is in it when it is open, or when something in it matches the search. */
+  function rowsOf(nodes, depth, q, out) {
+    nodes.slice().sort(order).forEach(function (n) {
+      if (!n.folder) { if (!q || n.path.toLowerCase().indexOf(q) >= 0) out.push({ n: n, depth: depth }); return; }
+      var inner = rowsOf(n.kids, depth + 1, q, []);
+      if (q && !inner.length) return;
+      var open = q ? true : !!openDirs[n.path];
+      out.push({ n: n, depth: depth, open: open });
+      if (open) Array.prototype.push.apply(out, inner);
+    });
+    return out;
+  }
+  function sizeText(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function dateText(t) {
+    if (!t) return '';
+    var d = new Date(t);
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function listFiles() {
+    var box = $('list'), q = $('find').value.trim().toLowerCase(), rows = rowsOf(tree, 0, q, []);
+    var shown = rows.filter(function (r) { return !r.n.folder; }).length;
+    box.textContent = '';
+    $('seen').textContent = q ? 'Showing ' + shown + ' of ' + fileCount + ' files' : fileCount + (fileCount === 1 ? ' file' : ' files');
+    $('hereis').textContent = 'Upload goes to ' + (here ? 'File Manager / ' + here.replace(/\//g, ' / ') : 'the top folder of File Manager');
+    [['name', 'Name'], ['size', 'Size'], ['time', 'Date Modified']].forEach(function (c) {
+      var b = $('s-' + c[0]);
+      b.textContent = c[1] + (sortBy === c[0] ? (sortUp ? ' ▲' : ' ▼') : '');
+      if (sortBy === c[0]) b.setAttribute('aria-sort', sortUp ? 'ascending' : 'descending'); else b.removeAttribute('aria-sort');
+    });
+    var row = function (cls, depth, folder, label, size, time, tail, click) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'af-file' + cls;
+      b.innerHTML = '<b></b><span></span><span></span><em></em>';
+      if (folder !== null) { var mark = document.createElement('i'); mark.textContent = folder ? '▾' : '▸'; b.children[0].appendChild(mark); }
+      b.children[0].appendChild(document.createTextNode(label));
+      b.children[0].style.paddingLeft = folder === null ? 'calc(' + depth * 18 + 'px + 1.2em)' : depth * 18 + 'px';
+      b.children[1].textContent = size; b.children[2].textContent = time; b.children[3].textContent = tail;
+      b.onclick = click;
+      box.appendChild(b);
+    };
+    if (!q) row(here === '' ? ' af-dir af-here' : ' af-dir', 0, true, 'File Manager', '', '', '', function () { here = ''; listFiles(); });
+    if (!rows.length) {
+      var none = document.createElement('p');
+      none.className = 'af-nothing';
+      none.textContent = fileCount ? 'Nothing matches.' : 'File Manager has no programs yet. Use Upload to bring one in from this computer.';
+      box.appendChild(none);
+      return;
+    }
+    rows.forEach(function (r) {
+      var n = r.n, depth = r.depth + (q ? 0 : 1);
+      if (n.folder) {
+        row(' af-dir' + (here === n.path ? ' af-here' : ''), depth, r.open, n.name, '', '', '', function () { openDirs[n.path] = !openDirs[n.path]; here = n.path; listFiles(); });
+        return;
+      }
+      var have = items.filter(function (i) { return i.source.file === n.path; })[0];
+      row('', depth, null, n.name, sizeText(n.size), dateText(n.time), have ? (have.fill ? 'On Fill' : have.qty ? '×' + have.qty + ', add one more' : 'Off, add one') : 'Add', function () { addFile(n); });
+      // Found by searching: say which folder it is in.
+      if (q && n.path.indexOf('/') >= 0) box.lastChild.title = n.path;
+    });
+  }
+  function openPick() {
+    $('pick').hidden = false; pickMsg(''); $('find').value = '';
+    $('list').textContent = 'Reading File Manager';
+    loadTree().then(listFiles, function () { $('list').textContent = ''; pickMsg('File Manager could not be read. You can still upload from this computer.', true); });
+    $('find').focus();
+  }
+  function addFile(f) {
+    var have = items.filter(function (i) { return i.source.file === f.path; })[0];
+    pickMsg('');
+    if (have) {
+      // Already there: one more of it, unless it takes whatever room is left anyway.
+      if (!have.fill) { have.qty = Math.min(AF.MAX_PARTS, have.qty + 1); partsRow(); later(); }
+      listFiles();
+      return;
+    }
+    // A second click while the first is still being read must not add it twice.
+    if (reading[f.path]) return;
+    reading[f.path] = true;
+    getJson('/api/gcode-files/file?path=' + encodeURIComponent(f.path)).then(function (r) {
+      if (typeof r.content !== 'string') throw new Error();
+      addSource({ name: f.name, file: f.path, content: r.content });
+    }).catch(function () { pickMsg(f.name + ' could not be read.', true); }).then(function () { delete reading[f.path]; });
+  }
+  function addSource(src) {
+    var made = makeItem(src);
+    if (made.error) { pickMsg(src.name + ': ' + made.error, true); return; }
+    pickMsg(''); items.push(made.item); itemsChanged(); listFiles();
+  }
+
+  /**
+   * Programs from the computer this page is open on. Each one is saved in File Manager, in the folder chosen,
+   * so ncSender keeps it, and is added as a part. (ncSender's own upload also loads the file as the program to run, which is not wanted here.)
+   */
+  function upload(chosen) {
+    var added = 0, unsaved = 0, bad = [];
+    pickMsg('Uploading');
+    chosen.reduce(function (p, f) {
+      return p.then(function () { return f.text(); }).then(function (text) {
+        var made = makeItem({ name: f.name, file: null, content: text });
+        if (made.error) { bad.push(f.name + ': ' + made.error); return; }
+        return saveIn(here, f.name, text).then(function (path) { return path; }, function () { return null; }).then(function (path) {
+          made.item.source = { name: path ? base(path) : f.name, file: path, content: text };
+          items.push(made.item); added++;
+          if (!path) unsaved++;
+        });
+      }).catch(function () { bad.push(f.name + ' could not be read.'); });
+    }, Promise.resolve()).then(function () {
+      if (added) { if (here) openDirs[here] = true; itemsChanged(); }
+      pickMsg((added ? added + (added === 1 ? ' part added' : ' parts added') + (unsaved ? ', but ' + unsaved + ' could not be saved in File Manager' : '') + '. ' : '') + bad.join(' '), !!(bad.length || unsaved));
+      return loadTree().catch(function () {});
+    }).then(listFiles);
+  }
+  function pickers() {
+    $('pickdone').onclick = function () { $('pick').hidden = true; };
+    $('pick').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); $('pick').hidden = true; } });
+    $('find').addEventListener('input', listFiles);
+    [['name', true], ['size', false], ['time', false]].forEach(function (c) {
+      $('s-' + c[0]).onclick = function () { if (sortBy === c[0]) sortUp = !sortUp; else { sortBy = c[0]; sortUp = c[1]; } listFiles(); };
+    });
+    $('upload').onclick = function () { $('devfile').click(); };
+    $('devfile').onchange = function () {
+      var chosen = Array.prototype.slice.call(this.files);
+      this.value = '';
+      if (chosen.length) upload(chosen);
+    };
+    // Files can also be dropped on the list.
+    var box = $('pick').querySelector('.af-pickbox');
+    box.addEventListener('dragover', function (e) { e.preventDefault(); });
+    box.addEventListener('drop', function (e) {
+      e.preventDefault();
+      var chosen = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+      if (chosen.length) upload(chosen);
+    });
+  }
+
   /** The toolpath, thinned so that a hundred copies still draw quickly. */
   function thin(strokes) {
     var total = strokes.reduce(function (n, s) { return n + s.length; }, 0), each = Math.max(1, Math.ceil(total / 500));
@@ -1216,14 +2784,23 @@
       }).join('') + '</span>' +
       '<span class="af-gap">Gap</span><label class="af-num af-short"><input id="af-gap" type="number" inputmode="decimal" step="any" min="0" aria-label="Gap between parts">' + unit + '</label>' +
       '<span class="af-gap">Edge</span><label class="af-num af-short"><input id="af-edge" type="number" inputmode="decimal" step="any" min="0" aria-label="Margin along the edges of the material">' + unit + '</label></div></div>' +
-      '<div class="af-mid"><div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div></div>' +
+      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
+      '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
+      '<div class="af-zoom" role="group" aria-label="Zoom"><button type="button" id="af-zout" aria-label="Zoom out" title="Zoom out">−</button><span id="af-zlevel">100%</span><button type="button" id="af-zin" aria-label="Zoom in" title="Zoom in. The wheel zooms where the pointer is.">+</button><button type="button" id="af-zfit" title="Show all the material">Fit</button></div></div>' +
       '<div class="af-bar"><p id="af-hint" aria-live="polite"></p><span class="af-acts" id="af-acts"></span></div></div>' +
       '<div class="af-side"><div class="af-dro"><div><span>X</span><b id="af-px"></b></div><div><span>Y</span><b id="af-py"></b></div><div><span>Z</span><b id="af-pz"></b></div></div>' +
       '<nc-step-control></nc-step-control><nc-jog-control></nc-jog-control>' +
       '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
-      '<div class="af-foot"><button type="button" id="af-close">Close</button><span class="af-end"><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button><button type="button" id="af-go"></button></span></div>';
-    var bits = prog.guessed ? 'bit size not known, using ' + show(6.35, 3) + ' ' + unit : prog.bits.length === 1 ? show(prog.bits[0], 3) + ' ' + unit + ' bit' : prog.bits.length + ' bits';
-    $('prog').textContent = source.name + ', ' + show(prog.w) + ' × ' + show(prog.d) + ' ' + unit + ', ' + bits;
+      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" id="af-go"></button></span></div>' +
+      '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
+      '<div class="af-pickhead"><h2>Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
+      '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
+      '<label class="af-num"><input id="af-find" type="search" placeholder="Search File Manager" aria-label="Search File Manager"></label><span class="af-seen" id="af-seen"></span>' +
+      '<input id="af-devfile" type="file" accept="' + KINDS + '" multiple hidden></div>' +
+      '<div class="af-cols"><button type="button" id="af-s-name"></button><button type="button" id="af-s-size"></button><button type="button" id="af-s-time"></button><span></span></div>' +
+      '<div class="af-list" id="af-list"></div>' +
+      '<div class="af-picknote"><span id="af-hereis"></span><span id="af-pickmsg" aria-live="polite"></span></div></div></div>';
+    headline(); partsRow(); pickers();
     kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
 
     var gapTimer;
@@ -1234,7 +2811,7 @@
           if (!alive()) return;
           var g = parseFloat($('gap').value) * U, e = parseFloat($('edge').value) * U;
           if (!(g >= 0 && g <= 500 && e >= 0 && e <= 500)) return;
-          gap = g; edge = e; shape = new AF.Shape(prog.h, gap, edge); unpin(); save(); arrange();
+          gap = g; edge = e; makeShape(); unpin(); save(); arrange();
         }, 250);
       });
     });
@@ -1257,19 +2834,48 @@
       if (!onMat(s)) return;
       message = ''; sel = { x: s.x, y: s.y, r: imperial ? 12.7 : 12 }; bad.push(sel); arrange();
     };
-    $('close').onclick = closeDialog;
-    $('go').onclick = generate;
+    // A tap on a control at the bottom counts when the finger goes down and up on it, with or without the click
+    // that should follow (a keyboard still gets its click).
+    var tap = function (el, fn) {
+      var from = null, last = 0, run = function () { if (Date.now() - last > 600) { last = Date.now(); fn(); last = Date.now(); } }; // the time a slow layout takes does not count
+      el.addEventListener('pointerdown', function (e) { from = e.button > 0 ? null : { x: e.clientX, y: e.clientY }; });
+      el.addEventListener('pointerup', function (e) { if (from && Math.abs(e.clientX - from.x) < 14 && Math.abs(e.clientY - from.y) < 14) run(); from = null; });
+      el.addEventListener('pointercancel', function () { from = null; });
+      el.addEventListener('click', run);
+    };
+    // Should anything lie over a control all the same, the line under the drawing says what.
+    var covered = function (e) {
+      if (!alive()) { document.removeEventListener('pointerdown', covered, true); return; }
+      if (root.contains(e.target)) return;
+      var hit = [].slice.call(root.querySelectorAll('.af-foot button')).filter(function (b) { var r = b.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; })[0];
+      if (!hit) return;
+      var el = e.target, name = (el.tagName || '').toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : '');
+      $('hint').textContent = 'Something else on the screen (' + name + ') took that tap. Tap the button again a little higher.';
+    };
+    document.addEventListener('pointerdown', covered, true);
+    tap($('close'), closeDialog);
+    tap($('go'), generate);
+    $('add').onclick = openPick;
     $('sort').setAttribute('aria-checked', byTool);
     $('save').setAttribute('aria-checked', keepFile);
-    $('save').onclick = function () { keepFile = !keepFile; $('save').setAttribute('aria-checked', keepFile); save(); };
-    $('sort').onclick = function () { byTool = !byTool; $('sort').setAttribute('aria-checked', byTool); save(); };
+    tap($('save'), function () { keepFile = !keepFile; $('save').setAttribute('aria-checked', keepFile); save(); });
+    tap($('sort'), function () { byTool = !byTool; $('sort').setAttribute('aria-checked', byTool); save(); });
+    $('laser').setAttribute('aria-checked', laser);
+    $('laser').title = appLaser ? "ncSender's Laser Mode is on, so AutoFit starts in laser mode: the parts are placed with their outlines touching, so only Gap is left between them. Switch it off here to allow for the bit's width again, for this time only." : $('laser').title;
+    $('nest').setAttribute('aria-checked', nested);
+    tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); unpin(); sel = null; makeShape(); headline(); partsRow(); arrange(); save(); });
+    tap($('laser'), function () { laser = !laser; if (!appLaser) laserSaved = laser; $('laser').setAttribute('aria-checked', laser); refit(); unpin(); sel = null; makeShape(); headline(); partsRow(); arrange(); save(); });
     pointers();
+    var mid = function () { var v = $('svg'); return [v.clientWidth / 2, v.clientHeight / 2]; };
+    $('zin').onclick = function () { var c = mid(); zoomAt(c[0], c[1], 1.5); };
+    $('zout').onclick = function () { var c = mid(); zoomAt(c[0], c[1], 1 / 1.5); };
+    $('zfit').onclick = function () { zoom.s = 1; zoom.tx = zoom.ty = 0; draw(); };
     new ResizeObserver(function () { if (alive() && !drag) draw(); }).observe($('bed'));
   }
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile, laser: laserSaved, nest: nested })
     }).catch(function () {});
   }
 
@@ -1289,14 +2895,30 @@
   }
 
   function pointers() {
-    var svg = $('svg');
+    var svg = $('svg'), press = 0;
+    // The menu goes away when something else is pressed, or on Escape.
+    var away = function (e) {
+      if (!alive()) { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', away, true); return; }
+      var m = $('menu');
+      if (!m || m.hidden) return;
+      if (e.type === 'keydown' ? e.key === 'Escape' : !m.contains(e.target)) closeMenu();
+    };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', away, true);
     svg.addEventListener('pointerdown', function (e) {
-      if (drag) return;
+      if (drag || e.button === 2) return;
       // A tap while a size is being typed only finishes the typing.
       if ($('dims').contains(document.activeElement)) { document.activeElement.blur(); return; }
       var g = e.target.closest('.af-item'), m = at(e);
       message = '';
-      if (!g) { sel = null; spot = m; draw(); return; }
+      // The background (or any middle-button press): a tap picks a spot, a drag moves the zoomed drawing.
+      if (!g || e.button === 1) {
+        if (e.button === 1) e.preventDefault();
+        sel = null; spot = null;
+        drag = { pan: true, id: e.pointerId, x: e.clientX, y: e.clientY, tx: zoom.tx, ty: zoom.ty, tap: e.button === 1 ? null : m };
+        svg.setPointerCapture(e.pointerId);
+        return;
+      }
       if (g.dataset.s) {
         if (ms.status === 'Jog') return;
         spot = null; target = { x: m.x, y: m.y };
@@ -1312,10 +2934,33 @@
       }
       drag.id = e.pointerId; drag.x = e.clientX; drag.y = e.clientY;
       svg.setPointerCapture(e.pointerId);
+      // The dots over a part: a click on them opens its menu, a drag from them still moves the part.
+      var dots = drag.part && e.target.closest ? e.target.closest('.af-more') : null;
+      if (dots) { var box = dots.getBoundingClientRect(); drag.more = { x: box.left, y: box.bottom }; }
+      // Held down on a part without moving: its menu.
+      if (drag.part) {
+        var held = drag;
+        clearTimeout(press);
+        press = setTimeout(function () {
+          press = 0;
+          if (drag !== held || held.moved || !alive()) return;
+          drag = null; $('bed').classList.remove('af-dragging');
+          openMenu(held.o, held.x, held.y);
+        }, 550);
+      }
     });
     svg.addEventListener('pointermove', function (e) {
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      if (drag.pan) {
+        drag.moved = true;
+        if (zoom.s > 1) {
+          var rect = svg.getBoundingClientRect(), z = rect.width / (svg.clientWidth || rect.width);
+          zoom.tx = drag.tx + (e.clientX - drag.x) / z; zoom.ty = drag.ty + (e.clientY - drag.y) / z;
+          redraw();
+        }
+        return;
+      }
       drag.moved = true; $('bed').classList.add('af-dragging');
       var m = at(e), o = drag.o;
       if (drag.corner) {
@@ -1340,7 +2985,9 @@
     var end = function (e, cancelled) {
       if (!drag || e.pointerId !== drag.id) return;
       var d = drag;
+      clearTimeout(press); press = 0;
       drag = null; $('bed').classList.remove('af-dragging');
+      if (d.pan) { if (!d.moved && !cancelled && d.tap) spot = d.tap; draw(); return; }
       if (!d.corner && d.o === target) {
         if (d.moved && !cancelled) travel(d.o); else { target = null; drawSpindle(); bar(); }
         return;
@@ -1355,10 +3002,28 @@
         return;
       }
       if (cancelled) { d.o.x = d.from.x; d.o.y = d.from.y; }
+      if (d.more && !d.moved && !cancelled) { spot = null; draw(); openMenu(d.o, d.more.x, d.more.y); return; }
       if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
       if (!d.part) { arrange(); return; }
       d.o.fixed = true; settle(d.o, d.from); parts = AF.inOrder(parts); draw();
     };
+    // The wheel zooms in on the point under the pointer.
+    svg.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var rect = svg.getBoundingClientRect(), z = rect.width / (svg.clientWidth || rect.width), dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      zoomAt((e.clientX - rect.left) / z, (e.clientY - rect.top) / z, Math.exp(-dy * 0.002));
+    }, { passive: false });
+    // A right click on a part (or the long press some touch screens turn into one): its menu.
+    svg.addEventListener('contextmenu', function (e) {
+      var g = e.target.closest ? e.target.closest('.af-item[data-p]') : null;
+      if (g && parts[g.dataset.p]) {
+        e.preventDefault();
+        clearTimeout(press); press = 0; drag = null; $('bed').classList.remove('af-dragging');
+        openMenu(parts[g.dataset.p], e.clientX, e.clientY);
+        return;
+      }
+      if (zoom.s > 1) e.preventDefault();
+    });
     svg.addEventListener('pointerup', function (e) { end(e, false); });
     svg.addEventListener('pointercancel', function (e) { end(e, true); });
   }
@@ -1367,11 +3032,13 @@
     if (busy) return;
     busy = true; $('go').disabled = true;
     var n = parts.filter(function (p) { return !p.skip; }).length;
-    var out = source.name.replace(/\.[^.]+$/, '') + '_autofit_' + n + '.nc';
-    var code = AF.generate(prog, parts, source.file || source.name, safeZ, byTool);
+    // Named for the first program that is cut, and how many others come with it.
+    var used = items.filter(function (it, t) { return placed(t) > 0; }), lead = (used[0] || items[0]).source;
+    var out = lead.name.replace(/\.[^.]+$/, '') + (used.length > 1 ? '_plus' + (used.length - 1) : '') + '_autofit_' + n + '.nc';
+    var code = AF.generate(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.source.file || it.source.name; }), safeZ, byTool, items.map(function (it) { return it.scale; }), laser);
     fetch(BASE + '/api/gcode-files/load-temp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: code, filename: out, sourceFile: source.file })
+      body: JSON.stringify({ content: code, filename: out, sourceFile: lead.file })
     }).then(function (r) {
       if (!r.ok) throw new Error();
       remember(); window.__ncAutoFit.out = out;
@@ -1383,8 +3050,12 @@
     }).catch(function () { busy = false; $('go').disabled = false; say('The program could not be loaded. Try again.'); });
   }
 
-  /** Saves in File Manager > AutoFit. A name already taken gets " (2)", " (3)"; nothing is overwritten. */
-  function saveFile(name, code) {
+  /** Saves a result in File Manager > AutoFit. */
+  function saveFile(name, code) { return saveIn('AutoFit', name, code); }
+
+  /** Saves in a folder of File Manager (none: the top one). A name already taken gets " (2)", " (3)"; nothing is overwritten. Gives the path it was saved at. */
+  function saveIn(folder, name, code) {
+    var dir = folder ? folder.replace(/\/+$/, '') + '/' : '';
     return getJson('/api/gcode-files').catch(function () { return null; }).then(function (list) {
       var taken = {};
       (function walk(entries) {
@@ -1393,7 +3064,7 @@
           walk(e && e.children);
         });
       })(list && list.tree);
-      var path = function (n) { return 'AutoFit/' + (n < 2 ? name : name.replace(/(\.[^.]+)$/, ' (' + n + ')$1')); };
+      var path = function (n) { return dir + (n < 2 ? name : name.replace(/(\.[^.]+)$/, ' (' + n + ')$1')); };
       var next = function (n) {
         while (taken[path(n).toLowerCase()]) n++;
         if (n > 999) throw new Error();
@@ -1408,13 +3079,12 @@
     }).then(function (path) {
       return fetch(BASE + '/api/gcode-files/file/save', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: path, content: code })
-      });
-    }).then(function (r) { if (!r.ok) throw new Error(); });
+      }).then(function (r) { if (!r.ok) throw new Error(); return path; });
+    });
   }
 
-  /** The single part: the loaded program, or the one an AutoFit result was made from. */
+  /** The first part: the loaded program, or the one an AutoFit result was made from. A result of several programs also names the others. */
   function findSource(job) {
-    var base = function (p) { return String(p || '').split(/[\\/]/).pop(); };
     return fetch(BASE + '/api/gcode-files/current/download').then(function (r) { if (!r.ok) throw new Error('none'); return r.text(); }).then(function (text) {
       if (!/^\s*\(AutoFit: /.test(text)) {
         return { name: base(job.filename), file: job.sourceFile || job.filename, content: text };
@@ -1423,12 +3093,16 @@
       if (last && last.out === job.filename) return last.source;
       // A result saved in File Manager names the part it was made from.
       var named = text.match(/^\(Source: (.*)\)\s*$/m), tries = [job.sourceFile, named && named[1]].filter(Boolean);
+      var rest = [], counts = (((text.match(/^\(Quantities: (.*)\)\s*$/m) || [])[1]) || '').split(',').map(Number);
+      var sizes = (((text.match(/^\(Scales: (.*)\)\s*$/m) || [])[1]) || '').split(',').map(Number);
+      text.replace(/^\(Source: (.*)\)\s*$/gm, function (m, path) { rest.push(path); return m; });
+      rest.shift();
       var next = function () {
         var path = tries.shift();
         if (!path) return Promise.reject(new Error('result'));
         return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (f) {
           if (typeof f.content !== 'string' || /^\s*\(AutoFit: /.test(f.content)) throw new Error();
-          return { name: base(path), file: path, content: f.content };
+          return { name: base(path), file: path, content: f.content, rest: rest, counts: counts, sizes: sizes };
         }).catch(next);
       };
       return next();
@@ -1450,27 +3124,54 @@
     if (savedConfig && savedConfig.edge >= 0 && typeof savedConfig.edge === 'number') edge = savedConfig.edge;
     if (savedConfig && savedConfig.sortByTool === false) byTool = false;
     keepFile = !!(savedConfig && savedConfig.saveToFileManager);
+    // The laser switch starts on when ncSender's own Laser Mode is on; otherwise it is as it was left here.
+    appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser || laserSaved;
+    nested = !!(savedConfig && savedConfig.nest);
+    toolList = tools;
     var job = all[0].jobLoaded;
-    if (!job || !job.filename) throw new Error('none');
-    return findSource(job).then(function (src) {
-      var read = AF.readProgram(src.content, function (t, fromComment) {
-        if (fromComment) return fromComment;
-        var hit = tools.filter(function (x) { return x.toolId === t; })[0] || tools.filter(function (x) { return x.toolId == null && x.toolNumber === t; })[0];
-        return hit ? hit.diameter : null;
-      }, ms.tool);
+    // Nothing loaded, or a program that cannot be used: AutoFit still opens, empty, with a way to add the parts to cut.
+    var loaded = job && job.filename ? findSource(job).catch(function (e) {
+      if (e.message === 'result') message = 'The program loaded in ncSender is an AutoFit result whose parts cannot be found. Add the parts to cut.';
+      else if (e.message !== 'none') throw e;
+      return null;
+    }) : Promise.resolve(null);
+    return loaded.then(function (src) {
       if (!alive()) return;
-      if (read.error) { note('This program can\'t be used', read.error); return; }
-      source = src; prog = read; shape = new AF.Shape(prog.h, gap, edge); drawing = thin(prog.strokes);
-      var last = window.__ncAutoFit;
-      if (last && last.source && last.source.name === src.name && last.source.content === src.content) { parts = last.parts; bad = last.bad; }
+      var last = window.__ncAutoFit, left = last && last.items && last.items.length && last.source;
+      // Opened again with nothing loaded: the parts are as they were left.
+      if (!src) { if (left) { items = last.items; origin = last.source; parts = last.parts; bad = last.bad; refit(); } return; }
+      var again = left && last.source.name === src.name && last.source.content === src.content;
+      // The same program as last time: the list of programs, their counts, the parts and bad areas are as they were left.
+      if (again) { items = last.items; origin = last.source; parts = last.parts; bad = last.bad; refit(); return; }
+      var made = makeItem(src);
+      if (made.error) { message = src.name + ': ' + made.error; return; } // items stays empty: the parts are added by hand
+      origin = src; items = [made.item];
+      // One program fills the material, as AutoFit always did. A result of several programs comes back with the counts it had.
+      if (src.counts && src.counts[0] > 0) items[0].qty = src.counts[0]; else items[0].fill = true;
+      if (src.sizes) sizeTo(items[0], src.sizes[0]);
+      // A result made of several programs: the others come back too, with their counts.
+      return (src.rest || []).reduce(function (p, path, i) {
+        return p.then(function () {
+          return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (f) {
+            var more = typeof f.content === 'string' && makeItem({ name: base(path), file: path, content: f.content });
+            if (more && more.item) {
+              if (src.counts && src.counts[i + 1] > 0) more.item.qty = src.counts[i + 1];
+              if (src.sizes) sizeTo(more.item, src.sizes[i + 1]);
+              items.push(more.item);
+            }
+          }).catch(function () {});
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      if (!alive()) return;
+      makeShape();
       page();
       arrange();
     });
   }).catch(function (e) {
     if (!alive()) return;
-    if (e.message === 'result') note('Load the single part first', 'AutoFit needs the program for one part. Open it, then start AutoFit again.');
-    else if (e.message === 'none') note('No program loaded', 'Open the program for one part, then start AutoFit again.');
-    else { console.error('[AutoFit]', e); note('AutoFit could not start', 'ncSender did not answer. Close this and try again.'); }
+    console.error('[AutoFit]', e);
+    note('AutoFit could not start', 'ncSender did not answer. Close this and try again.');
   });
 })();
 </script>
