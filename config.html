@@ -268,7 +268,7 @@
           if (air(m)) { pen = null; return; }
           s.b = m.line; s.end = m.end;
           s.pts.push(m.from); Array.prototype.push.apply(s.pts, m.pts); Array.prototype.push.apply(s.pts, m.reach);
-          if (!pen || pen.x !== m.from.x || pen.y !== m.from.y) strokes.push([m.from]);
+          if (!pen || pen.x !== m.from.x || pen.y !== m.from.y) { strokes.push([m.from]); strokes[strokes.length - 1].tool = s.tool; }
           Array.prototype.push.apply(strokes[strokes.length - 1], m.pts);
           pen = m.pts[m.pts.length - 1];
           if (m.xy && m.hi !== null) cutZ = Math.max(cutZ, m.hi);
@@ -277,7 +277,7 @@
       });
 
       // Outline: how far the cut reaches in each of N directions.
-      var h = [], k, cuts = 0, bits = [], guessed = false, all = [];
+      var h = [], k, cuts = 0, bits = [], guessed = false, all = [], radius = {};
       for (k = 0; k < N; k++) h.push(-Infinity);
       segs.forEach(function (s) {
         if (s.b < 0) { s.a = -1; return; }
@@ -286,6 +286,7 @@
         var dia = diameterOf(s.tool, fromComment);
         if (!(dia > 0)) { dia = 6.35; guessed = true; }
         if (bits.indexOf(dia) < 0) bits.push(dia);
+        radius[s.tool] = dia / 2;
         for (k = 0; k < N; k++) {
           var m = -Infinity;
           for (var p = 0; p < s.pts.length; p++) { var v = s.pts[p].x * UX[k] + s.pts[p].y * UY[k]; if (v > m) m = v; }
@@ -296,24 +297,221 @@
       if (!cuts) return fail('This program has no cutting moves.');
       var cx = (h[0] - h[N / 2]) / 2, cy = (h[N / 4] - h[3 * N / 4]) / 2;
       for (k = 0; k < N; k++) h[k] -= cx * UX[k] + cy * UY[k];
-      strokes.forEach(function (s) { all.push(s.map(function (p) { return { x: p.x * mm - cx, y: p.y * mm - cy }; })); });
+      var wide = [];
+      strokes.forEach(function (s) {
+        var pts = s.map(function (p) { return { x: p.x * mm - cx, y: p.y * mm - cy }; });
+        all.push(pts); wide.push({ pts: pts, r: radius[s.tool] });
+      });
       return {
         lines: lines, segs: segs, inches: inches, h: h, cx: cx, cy: cy, w: 2 * h[0], d: 2 * h[N / 4],
-        bits: bits, guessed: guessed, canRotate: canRotate, strokes: all,
+        bits: bits, guessed: guessed, canRotate: canRotate, strokes: all, outline: buildOutline(wide),
         clearZ: topZ > cutZ && topZ > -Infinity ? topZ : null
       };
     }
 
+    // ---------------------------------------------------------------- real outline
+
+    /**
+     * The polygon(s) of everything the cut covers, bit included, with holes and inside
+     * cuts filled in. The strokes are drawn as fat lines on a grid, whatever cannot be
+     * reached from outside is part of the shape, and the edge of that is traced and
+     * simplified. The grid errs on the outside, so the outline is never smaller than the cut.
+     * strokes: [{ pts: [{x, y}], r }] in mm. Returns an array of polygons, or null.
+     */
+    function buildOutline(strokes) {
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, r0 = 0, i, j, k;
+      strokes.forEach(function (s) { r0 = Math.max(r0, s.r); s.pts.forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }); });
+      if (!(x1 >= x0) || !(r0 > 0)) return null;
+      var c = Math.max(0.25, (Math.max(x1 - x0, y1 - y0) + 2 * r0) / 700), pad = Math.ceil(r0 / c) + 4;
+      var W = Math.ceil((x1 - x0) / c) + 2 * pad + 1, H = Math.ceil((y1 - y0) / c) + 2 * pad + 1, ox = x0 - pad * c, oy = y0 - pad * c;
+      var g = new Uint8Array(W * H), seen = {};
+      var stamp = function (x, y, r) {
+        var rr = (r + 1.5 * c) * (r + 1.5 * c), n = Math.ceil((r + 1.5 * c) / c), ci = Math.round((x - ox) / c), cj = Math.round((y - oy) / c), key = ci + ',' + cj;
+        if (seen[key] >= r) return;
+        seen[key] = r;
+        for (var v = Math.max(0, cj - n); v <= Math.min(H - 1, cj + n); v++) for (var u = Math.max(0, ci - n); u <= Math.min(W - 1, ci + n); u++) {
+          var dx = ox + u * c - x, dy = oy + v * c - y;
+          if (dx * dx + dy * dy <= rr) g[v * W + u] = 1;
+        }
+      };
+      strokes.forEach(function (s) {
+        for (i = 0; i < s.pts.length; i++) {
+          var a = s.pts[i], b = s.pts[Math.min(i + 1, s.pts.length - 1)], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (c * 0.5)));
+          for (j = 0; j <= n; j++) stamp(a.x + (b.x - a.x) * j / n, a.y + (b.y - a.y) * j / n, s.r);
+        }
+      });
+      // Everything the outside can reach stays 2; what is left over is the shape.
+      var q = new Int32Array(W * H), head = 0, tail = 0;
+      g[0] = 2; q[tail++] = 0;
+      while (head < tail) {
+        var at = q[head++], u = at % W, v = (at - u) / W;
+        [[u - 1, v], [u + 1, v], [u, v - 1], [u, v + 1]].forEach(function (m) {
+          if (m[0] < 0 || m[1] < 0 || m[0] >= W || m[1] >= H) return;
+          var t = m[1] * W + m[0];
+          if (g[t] === 0) { g[t] = 2; q[tail++] = t; }
+        });
+      }
+      var filled = function (u, v) { return u >= 0 && v >= 0 && u < W && v < H && g[v * W + u] !== 2; };
+      // Edges between the shape and the outside, the shape on their left.
+      var VW = W + 1, out = {}, edges = 0, add = function (a, b) { (out[a] = out[a] || []).push({ to: b, used: false }); edges++; };
+      for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
+        if (!filled(i, j)) continue;
+        if (!filled(i, j - 1)) add(j * VW + i, j * VW + i + 1);
+        if (!filled(i + 1, j)) add(j * VW + i + 1, (j + 1) * VW + i + 1);
+        if (!filled(i, j + 1)) add((j + 1) * VW + i + 1, (j + 1) * VW + i);
+        if (!filled(i - 1, j)) add((j + 1) * VW + i, j * VW + i);
+      }
+      if (!edges) return null;
+      var loops = [];
+      Object.keys(out).forEach(function (key) {
+        out[key].forEach(function (e0) {
+          if (e0.used) return;
+          var ring = [], from = Number(key), e = e0;
+          for (;;) {
+            e.used = true; ring.push(from);
+            var to = e.to, dx = (to % VW) - (from % VW), dy = Math.floor(to / VW) - Math.floor(from / VW), next = null, low = Infinity;
+            (out[to] || []).forEach(function (f) {
+              if (f.used) return;
+              var ex = (f.to % VW) - (to % VW), ey = Math.floor(f.to / VW) - Math.floor(to / VW), turn = dx * ey - dy * ex;
+              if (turn < low) { low = turn; next = f; }
+            });
+            from = to; e = next;
+            if (!e) break;
+          }
+          loops.push(ring.map(function (id) { return { x: ox + (id % VW) * c, y: oy + Math.floor(id / VW) * c }; }));
+        });
+      });
+      var polys = [];
+      loops.forEach(function (ring) {
+        var area = 0;
+        ring.forEach(function (p, n) { var m = ring[(n + 1) % ring.length]; area += (p.x * m.y - m.x * p.y) / 2; });
+        if (area < 4 * c * c) return; // clockwise rings can't happen; specks are noise
+        var simple = simplify(ring, c);
+        if (simple.length >= 3) polys.push(simple);
+      });
+      return polys.length ? polys : null;
+    }
+
+    /** Douglas-Peucker: a closed ring, or an open line when `open` is set. */
+    function simplify(pts, tol, open) {
+      var n = pts.length, far = n - 1, i;
+      if (n < 3) return pts.slice();
+      if (open && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) < 1e-6) open = false; // a loop has no chord to measure from
+      if (!open) for (i = 1; i < n; i++) if (Math.hypot(pts[i].x - pts[0].x, pts[i].y - pts[0].y) > Math.hypot(pts[far].x - pts[0].x, pts[far].y - pts[0].y)) far = i;
+      var keep = {}, stack = open ? [[0, n - 1]] : [[0, far], [far, n]];
+      keep[0] = keep[far] = true;
+      while (stack.length) {
+        var s = stack.pop(), a = pts[s[0]], b = pts[s[1] % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9, m = -1, d, md = tol;
+        for (i = s[0] + 1; i < s[1]; i++) {
+          d = Math.abs((b.x - a.x) * (a.y - pts[i].y) - (a.x - pts[i].x) * (b.y - a.y)) / l;
+          if (d > md) { md = d; m = i; }
+        }
+        if (m >= 0) { keep[m] = true; stack.push([s[0], m], [m, s[1]]); }
+      }
+      return pts.filter(function (_, k) { return keep[k]; });
+    }
+
+    /** The toolpath for the preview: repeated passes drawn once, straight runs without their middle points. */
+    function thin(strokes) {
+      var seen = {}, lines = [], total = 0, tol = 0.05;
+      strokes.forEach(function (s) {
+        var a = s[0], b = s[s.length - 1], key = [a.x, a.y, b.x, b.y, s.length].map(function (v) { return Math.round(v * 20); }).join();
+        if (!seen[key]) { seen[key] = 1; lines.push(s); }
+      });
+      if (lines.length > 400) return [];
+      var out;
+      do {
+        out = lines.map(function (s) { return simplify(s, tol, true); });
+        total = out.reduce(function (n, s) { return n + s.length; }, 0); tol *= 1.6;
+      } while (total > 1500 && tol < 20);
+      return out;
+    }
+
     // ---------------------------------------------------------------- packing
 
-    function Shape(h, gap, edge) {
+    /**
+     * h: how far the part reaches in each of N directions (its convex hull). loops: the
+     * part's real outline (polygons, see buildOutline) or null. A part with a real notch
+     * is packed by its outline, so that another copy can reach into the notch; round,
+     * convex and unknown shapes keep to the hull.
+     */
+    function Shape(h, gap, edge, loops) {
       this.gap = gap;
       this.edge = edge === undefined ? 3 : edge;
+      this.round = h.every(function (v) { return Math.abs(v - h[0]) < Math.max(0.05, h[0] * 0.004); });
+      this.poly = null;
+      if (loops && loops.length && !this.round && area(loops) < 0.97 * ringArea(outline(h))) {
+        // The hull has to cover the outline, whatever the grid made of it.
+        h = h.slice();
+        loops.forEach(function (l) { l.forEach(function (p) { for (var k = 0; k < N; k++) h[k] = Math.max(h[k], p.x * UX[k] + p.y * UY[k]); }); });
+        this.poly = [0, 1, 2, 3].map(function (q) { return edgesOf(loops, q); });
+      }
       this.far = Math.max.apply(null, h);
       this.h = [0, 1, 2, 3].map(function (q) { return h.map(function (_, k) { return h[(k - q * N / 4 + N) % N]; }); });
       this.pair = {};
-      this.round = h.every(function (v) { return Math.abs(v - h[0]) < Math.max(0.05, h[0] * 0.004); });
     }
+    function ringArea(r) { var a = 0; r.forEach(function (p, i) { var m = r[(i + 1) % r.length]; a += (p.x * m.y - m.x * p.y) / 2; }); return a; }
+    function area(loops) { return loops.reduce(function (a, l) { return a + ringArea(l); }, 0); }
+    /** The outline turned q quarter turns: its edges as x1 y1 x2 y2 runs, and its box. */
+    function edgesOf(loops, q) {
+      var c = [1, 0, -1, 0][q], s = [0, 1, 0, -1][q], e = [], r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, first: [] };
+      loops.forEach(function (l) {
+        var P = l.map(function (p) { return { x: p.x * c - p.y * s, y: p.x * s + p.y * c }; });
+        r.first.push(P[0]);
+        P.forEach(function (p, i) {
+          var m = P[(i + 1) % P.length];
+          e.push(p.x, p.y, m.x, m.y);
+          r.x0 = Math.min(r.x0, p.x); r.x1 = Math.max(r.x1, p.x); r.y0 = Math.min(r.y0, p.y); r.y1 = Math.max(r.y1, p.y);
+        });
+      });
+      r.e = e;
+      return r;
+    }
+    function inEdges(E, x, y) {
+      var c = false, e = E.e;
+      for (var i = 0; i < e.length; i += 4) if ((e[i + 1] > y) !== (e[i + 3] > y) && x < (e[i + 2] - e[i]) * (y - e[i + 1]) / (e[i + 3] - e[i + 1]) + e[i]) c = !c;
+      return c;
+    }
+    /** Squared distance from a point to a segment. */
+    function pointSeg(px, py, ax, ay, bx, by) {
+      var dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0, ex = ax + t * dx - px, ey = ay + t * dy - py;
+      return ex * ex + ey * ey;
+    }
+    /** Is the distance between two segments below d (squared: d2)? */
+    function segsNear(ax, ay, bx, by, cx, cy, dx, dy, d2) {
+      var r = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+      if (r !== 0) {
+        var t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / r, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / r;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
+      }
+      return pointSeg(ax, ay, cx, cy, dx, dy) < d2 || pointSeg(bx, by, cx, cy, dx, dy) < d2 || pointSeg(cx, cy, ax, ay, bx, by) < d2 || pointSeg(dx, dy, ax, ay, bx, by) < d2;
+    }
+    /** Outline A, moved by (dx, dy), is at least gap from outline B. */
+    function outlinesApart(A, B, dx, dy, gap) {
+      var g = gap - 1e-6, g2 = g * g, a = A.e, b = B.e, i, j;
+      if (A.x0 + dx >= B.x1 + g || B.x0 >= A.x1 + dx + g || A.y0 + dy >= B.y1 + g || B.y0 >= A.y1 + dy + g) return true;
+      for (i = 0; i < a.length; i += 4) {
+        var ax = a[i] + dx, ay = a[i + 1] + dy, bx = a[i + 2] + dx, by = a[i + 3] + dy;
+        var lx = Math.min(ax, bx) - g, hx = Math.max(ax, bx) + g, ly = Math.min(ay, by) - g, hy = Math.max(ay, by) + g;
+        if (hx < B.x0 || lx > B.x1 || hy < B.y0 || ly > B.y1) continue;
+        for (j = 0; j < b.length; j += 4) {
+          var cx = b[j], cy = b[j + 1], ex = b[j + 2], ey = b[j + 3];
+          if ((cx < lx && ex < lx) || (cx > hx && ex > hx) || (cy < ly && ey < ly) || (cy > hy && ey > hy)) continue;
+          if (segsNear(ax, ay, bx, by, cx, cy, ex, ey, g2)) return false;
+        }
+      }
+      // One outline wholly inside the other has no edges near.
+      for (i = 0; i < A.first.length; i++) if (inEdges(B, A.first[i].x + dx, A.first[i].y + dy)) return false;
+      for (i = 0; i < B.first.length; i++) if (inEdges(A, B.first[i].x - dx, B.first[i].y - dy)) return false;
+      return true;
+    }
+    /** Is a point (x, y), in the part's own coordinates, at least d from its outline? */
+    Shape.prototype.awayFrom = function (q, x, y, d) {
+      var E = this.poly[q], e = E.e, d2 = (d - 1e-6) * (d - 1e-6);
+      if (x < E.x0 - d || x > E.x1 + d || y < E.y0 - d || y > E.y1 + d) return true;
+      for (var i = 0; i < e.length; i += 4) if (pointSeg(x, y, e[i], e[i + 1], e[i + 2], e[i + 3]) < d2) return false;
+      return !inEdges(E, x, y);
+    };
     /** Reach of copy a towards copy b plus b's towards a, for a lying in direction k of b. */
     Shape.prototype.sum = function (a, b) {
       var key = a * 4 + b, s = this.pair[key];
@@ -329,12 +527,32 @@
     };
     /** Is a copy at distance (dx, dy) clear of another by the gap? */
     Shape.prototype.apart = function (a, b, dx, dy) {
-      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim = s.min + this.gap - 1e-6;
-      if (d2 < lim * lim) return false;
+      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim;
+      if (!this.poly) {
+        lim = s.min + this.gap - 1e-6;
+        if (d2 < lim * lim) return false;
+      }
       lim = (s.max + this.gap) * 1.002;
       if (d2 >= lim * lim) return true;
       for (var k = 0; k < N; k++) if (dx * UX[k] + dy * UY[k] - s.v[k] >= this.gap - 1e-6) return true;
-      return false;
+      return this.poly ? outlinesApart(this.poly[a], this.poly[b], dx, dy, this.gap) : false;
+    };
+    /** Where copy a lies, round copy b, when the two just touch: one spot every few degrees. Only for outlines. */
+    Shape.prototype.touching = function (a, b) {
+      var key = a * 4 + b, s = this.touch = this.touch || {};
+      if (!s[key]) {
+        var out = [], sum = this.sum(a, b), n = 36, k, i;
+        for (k = 0; k < n; k++) {
+          var ux = Math.cos(k * TAU / n), uy = Math.sin(k * TAU / n), far = (sum.max + this.gap) * 1.01, d = far, t;
+          while (d > 0 && this.apart(a, b, ux * d, uy * d)) d -= far / 32;
+          if (d < 0 || d >= far) continue;
+          var lo = d, hi = d + far / 32;
+          for (i = 0; i < 10; i++) { t = (lo + hi) / 2; if (this.apart(a, b, ux * t, uy * t)) hi = t; else lo = t; }
+          out.push([ux * hi, uy * hi]);
+        }
+        s[key] = out;
+      }
+      return s[key];
     };
     /** Smallest distance along c, with the other copy already o along m, that is clear. */
     Shape.prototype.reach = function (a, b, o, mx, my, cx, cy) {
@@ -344,7 +562,21 @@
         var c = cx * UX[k] + cy * UY[k];
         if (c > 1e-6) best = Math.min(best, (s.v[k] + this.gap - o * (mx * UX[k] + my * UY[k])) / c);
       }
-      return Math.max(0, best);
+      best = Math.max(0, best);
+      if (!this.poly || !isFinite(best)) return best;
+      // The hull gives a distance that is clear; the outlines may be clear sooner.
+      // Look for the first clear step, then close in on where it begins.
+      var steps = 48, lo = 0, hi = best, t, i;
+      for (i = 1; i < steps; i++) {
+        t = best * i / steps;
+        if (this.apart(a, b, o * mx + t * cx, o * my + t * cy)) { hi = t; break; }
+        lo = t;
+      }
+      for (i = 0; i < 12; i++) {
+        t = (lo + hi) / 2;
+        if (this.apart(a, b, o * mx + t * cx, o * my + t * cy)) hi = t; else lo = t;
+      }
+      return hi;
     };
 
     // ---- Material: where it is, in work coordinates. pts is null for a rectangle. ----
@@ -504,6 +736,7 @@
       for (i = 0; i < this.bad.length; i++) {
         var b = this.bad[i], dx = b.x - x, dy = b.y - y, ok = false;
         for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR;
+        if (!ok && this.s.poly) ok = this.s.awayFrom(q, dx, dy, b.r + CLEAR);
         if (!ok) return false;
       }
       var gx = Math.floor(x / this.size), gy = Math.floor(y / this.size);
@@ -678,7 +911,10 @@
           areas[q].push(P);
         });
       };
-      var part = function (p) { block(p.x, p.y, function (q) { return s.sum(q, p.q).v.map(function (v) { return v + s.gap; }); }); };
+      var part = function (p) {
+        block(p.x, p.y, function (q) { return s.sum(q, p.q).v.map(function (v) { return v + s.gap; }); });
+        if (s.poly) qs.forEach(function (q) { s.touching(q, p.q).forEach(function (o) { spots[q].push([p.x + o[0], p.y + o[1]]); }); });
+      };
       var round = function (c, r) { block(c.x, c.y, function (q) { return s.h[q].map(function (_, k) { return r + s.h[q][(k + N / 2) % N]; }); }); };
       b.bad.forEach(function (c) { round(c, c.r + CLEAR); });
       (b.R.reflex || []).forEach(function (c) { round(c, s.edge); });
@@ -871,7 +1107,7 @@
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, generate: generate, outline: outline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, thin: thin, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, generate: generate, outline: outline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -954,7 +1190,7 @@
     for (i = view.oy % (grid * k) - grid * k; i < H; i += grid * k) o += '<path d="M0 ' + i + 'H' + W + '" stroke="var(--af-line)" opacity=".5"/>';
     o += '<defs><clipPath id="af-clip"><path class="af-mat" d="' + matPath() + '"/></clipPath><g id="af-one">';
     var d = function (pts) { return pts.map(function (p, n) { return (n ? 'L' : 'M') + (p.x * k).toFixed(1) + ' ' + (-p.y * k).toFixed(1); }).join(''); };
-    o += '<path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + d(AF.outline(prog.h)) + 'Z"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + drawing.map(d).join('') + '"/></g></defs>';
+    o += '<path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + (shape.poly ? prog.outline.map(function (l) { return d(l) + 'Z'; }).join('') : d(AF.outline(prog.h)) + 'Z') + '"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + drawing.map(d).join('') + '"/></g></defs>';
     o += '<path class="af-mat" d="' + matPath() + '" fill="var(--af-wood)"/><g clip-path="url(#af-clip)">';
     for (i = 11; i < Y * k; i += 11) {
       var w = Math.sin(i * 0.21) * 5, gy = py(reg.y0) - i, gx = px(reg.x0), gw = X * k;
@@ -1201,13 +1437,6 @@
   // --------------------------------------------------------------------- page
 
   var drawing = [];
-  /** The toolpath, thinned so that a hundred copies still draw quickly. */
-  function thin(strokes) {
-    var total = strokes.reduce(function (n, s) { return n + s.length; }, 0), each = Math.max(1, Math.ceil(total / 500));
-    if (strokes.length > 400) return [];
-    return strokes.map(function (s) { return s.filter(function (_, i) { return i % each === 0 || i === s.length - 1; }); });
-  }
-
   function page() {
     root.innerHTML =
       '<div class="af-head"><div><h2>AutoFit</h2><p id="af-prog"></p></div><div class="af-sizes"><span>Material</span>' +
@@ -1234,7 +1463,7 @@
           if (!alive()) return;
           var g = parseFloat($('gap').value) * U, e = parseFloat($('edge').value) * U;
           if (!(g >= 0 && g <= 500 && e >= 0 && e <= 500)) return;
-          gap = g; edge = e; shape = new AF.Shape(prog.h, gap, edge); unpin(); save(); arrange();
+          gap = g; edge = e; shape = new AF.Shape(prog.h, gap, edge, prog.outline); unpin(); save(); arrange();
         }, 250);
       });
     });
@@ -1460,7 +1689,7 @@
       }, ms.tool);
       if (!alive()) return;
       if (read.error) { note('This program can\'t be used', read.error); return; }
-      source = src; prog = read; shape = new AF.Shape(prog.h, gap, edge); drawing = thin(prog.strokes);
+      source = src; prog = read; shape = new AF.Shape(prog.h, gap, edge, prog.outline); drawing = AF.thin(prog.strokes);
       var last = window.__ncAutoFit;
       if (last && last.source && last.source.name === src.name && last.source.content === src.content) { parts = last.parts; bad = last.bad; }
       page();

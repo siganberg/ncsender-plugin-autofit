@@ -314,3 +314,133 @@ test('fast enough while dragging', () => {
     assert.ok(ms < 1500);
   }
 });
+
+// ---- real outline: parts with a notch are packed by their cut, not by their hull ----
+
+const ring = (pts, z = -2) => `G21 G90\nG0 Z5\nG0 X${pts[0][0]} Y${pts[0][1]}\nG1 Z${z} F300\n` + pts.map(([x, y], i) => (i ? `G1 X${x} Y${y}${i === 1 ? ' F1500' : ''}` : '')).filter(Boolean).concat(`G1 X${pts[0][0]} Y${pts[0][1]}`).join('\n') + '\nG0 Z5\nM30';
+const ell = ring([[0, 0], [100, 0], [100, 25], [30, 25], [30, 100], [0, 100]]);
+// The user's pushstick: long, with a bend, 394 x 196 mm, and a dowel hole each side.
+const push = [[-192, -100], [-174, -100], [-170, -99], [-168, -97], [177, -97], [179, -96], [182, -92], [182, -75], [183, -71], [195, -65], [198, -62], [200, -59], [200, -53], [199, -50], [195, -46], [192, -45], [186, -45], [-52, -40], [-58, -38], [-63, -33], [-64, -33], [-71, -25], [-72, -25], [-79, -19], [-80, -19], [-87, -11], [-88, -11], [-95, -4], [-96, -1], [-96, 5], [-95, 7], [-93, 18], [-92, 20], [-89, 36], [-88, 38], [-85, 54], [-83, 64], [-82, 72], [-84, 82], [-88, 88], [-89, 89], [-89, 91], [-98, 97], [-106, 100], [-116, 101], [-125, 99], [-130, 96], [-136, 90], [-136, 89], [-138, 88], [-141, 83], [-143, 71], [-158, -16], [-159, -21], [-164, -26], [-165, -29], [-167, -30], [-167, -31], [-168, -32], [-168, -33], [-170, -34], [-171, -37], [-176, -39], [-189, -40], [-193, -41], [-194, -43], [-195, -43], [-199, -48], [-200, -53], [-200, -92], [-198, -97], [-196, -99]].map(([x, y]) => [x * 0.96, y * 0.96]);
+const hole = (x, y, r) => `G0 Z5\nG0 X${x + r} Y${y}\nG1 Z-2 F300\nG2 X${x + r} Y${y} I${-r} J0 F1000`;
+const stick = ring(push).replace('G0 Z5\nM30', hole(-115, 40, 7) + '\nG0 Z5\nM30');
+
+/** Smallest distance between two sets of polygons, 0 when they touch or cross. */
+function polyDist(A, B) {
+  const sd = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const cross = (a, b, c, d) => { const s = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0; };
+  const inside = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > p[1]) !== (P[j][1] > p[1]) && p[0] < (P[j][0] - P[i][0]) * (p[1] - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+  let best = Infinity;
+  for (const P of A) for (const Q of B) {
+    for (let i = 0; i < P.length; i++) for (let j = 0; j < Q.length; j++) {
+      const a = P[i], b = P[(i + 1) % P.length], c = Q[j], d = Q[(j + 1) % Q.length];
+      if (cross(a, b, c, d)) return 0;
+      best = Math.min(best, sd(a, c, d), sd(b, c, d), sd(c, a, b), sd(d, a, b));
+    }
+    if (inside(P[0], Q) || inside(Q[0], P)) return 0;
+  }
+  return best;
+}
+const placed = (p, c) => p.outline.map(l => l.map(({ x, y }) => { const [cs, sn] = [[1, 0], [0, 1], [-1, 0], [0, -1]][c.q]; return [c.x + x * cs - y * sn, c.y + x * sn + y * cs]; }));
+
+test('the outline is the cut with the bit, holes filled, never smaller than the cut', () => {
+  const p = read(stick, 6.35), P = p.outline;
+  assert.equal(P.length, 1);
+  assert.ok(P[0].length > 10 && P[0].length < 200, 'vertices: ' + P[0].length);
+  const loop = P[0].map(({ x, y }) => [x, y]);
+  assert.equal(polyDist([loop], [loop]), 0);
+  // Every point of the cut is inside, at least the bit radius from the edge.
+  const edgeDist = (q) => { let d = Infinity; loop.forEach((a, i) => { const b = loop[(i + 1) % loop.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((q.x - a[0]) * dx + (q.y - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(q.x - a[0] - t * dx, q.y - a[1] - t * dy)); }); return d; };
+  assert.ok(Math.min(...p.strokes.flat().map(edgeDist)) >= 3.175 - 0.01, 'outline is smaller than the cut');
+  assert.ok(p.strokes.flat().every(q => AF.inside({ pts: P[0] }, q.x, q.y)));
+  const holeAt = p.strokes[1][0];
+  assert.ok(Math.abs(holeAt.x + p.cx + 108) < 1 && edgeDist(holeAt) > 20, 'the hole stays inside the outline');
+  // And not much bigger than it: within the grid of the hull's reach.
+  assert.ok(Math.abs(Math.max(...loop.map(v => v[0])) - p.h[0]) < 2);
+  assert.equal(read(coaster).outline.length, 1);
+});
+
+test('outline of a round or a convex part keeps the hull', () => {
+  for (const t of [coaster, triangle, tag]) { const p = read(t); assert.equal(new AF.Shape(p.h, 3, 3, p.outline).poly, null); }
+  assert.ok(new AF.Shape(read(ell).h, 3, 3, read(ell).outline).poly);
+  assert.equal(new AF.Shape(read(ell).h, 3, 3, null).poly, null); // no outline: as before
+});
+
+test('pushstick copies interlock on a 12 x 19 in board', () => {
+  const p = read(stick, 6.35), poly = new AF.Shape(p.h, 3, 3, p.outline), hull = new AF.Shape(p.h, 3, 3);
+  const run = (sh, X, Y) => AF.arrange({ shape: sh, X, Y, bad: [], keep: [], canRotate: true });
+  const a = run(poly, 482.6, 304.8), b = run(hull, 482.6, 304.8);
+  assert.equal(a.length, 2);
+  // The hull layout spreads them out; the outline layout lies them side by side, nested.
+  const spread = l => Math.abs(l[0].y - l[1].y) + Math.abs(l[0].x - l[1].x);
+  assert.ok(b.length < 2 || spread(a) < spread(b) - 20, spread(a) + ' vs ' + spread(b));
+  // A board only the nested pair fits on.
+  const c = run(poly, 482.6, 280), d = run(hull, 482.6, 280);
+  assert.equal(c.length, 2); assert.equal(d.length, 1);
+  assert.ok(polyDist(placed(p, c[0]), placed(p, c[1])) >= 3 - 0.01, 'copies closer than the gap');
+  const bo = new AF.Board(poly, 482.6, 280, [], c);
+  c.forEach(q => assert.ok(bo.free(q.x, q.y, q.q, q)));
+  // And the other way round (19 x 12 in).
+  const e = run(poly, 280, 482.6);
+  assert.equal(e.length, 2);
+  assert.ok(polyDist(placed(p, e[0]), placed(p, e[1])) >= 3 - 0.01);
+});
+
+test('a notch is really used: fill it and the copies no longer fit', () => {
+  const p = read(stick, 6.35), poly = new AF.Shape(p.h, 3, 3, p.outline), l = AF.arrange({ shape: poly, X: 482.6, Y: 280, bad: [], keep: [], canRotate: true });
+  assert.equal(l.length, 2);
+  // Same part with the bend filled in: its outline is the convex hull of the first.
+  const hullPath = ring(push.filter((_, i) => i % 1 === 0).concat([[-200, 100], [200, 100], [200, -100]]));
+  const filled = read(hullPath, 6.35), fs = new AF.Shape(filled.h, 3, 3, filled.outline);
+  assert.ok(!fs.apart(l[0].q, l[1].q, l[0].x - l[1].x, l[0].y - l[1].y), 'the filled part would overlap its copy');
+  assert.equal(AF.arrange({ shape: fs, X: 482.6, Y: 280, bad: [], keep: [], canRotate: true }).length, 1);
+  // Mutation: the same layout but the copies nudged into the notch's wall must be refused.
+  const b = new AF.Board(poly, 482.6, 280, [], l);
+  assert.ok([[5, 0], [-5, 0], [0, 5], [0, -5]].some(([dx, dy]) => !b.free(l[1].x + dx, l[1].y + dy, l[1].q, l[1])), 'the second copy has room to spare');
+});
+
+test('a bad area can sit in the notch of a part', () => {
+  const p = read(ell, 6.35), poly = new AF.Shape(p.h, 3, 3, p.outline), hull = new AF.Shape(p.h, 3, 3);
+  const bad = [{ x: 500 + 55 - p.cx, y: 500 + 45 - p.cy, r: 5 }];
+  assert.ok(new AF.Board(poly, 1000, 1000, bad).free(500, 500, 0));
+  assert.ok(!new AF.Board(hull, 1000, 1000, bad).free(500, 500, 0));
+  assert.ok(!new AF.Board(poly, 1000, 1000, [{ x: 500 + 10 - p.cx, y: 500 + 10 - p.cy, r: 5 }]).free(500, 500, 0), 'a bad area on the part itself');
+  const l = AF.arrange({ shape: poly, X: 600, Y: 400, bad: [{ x: 200, y: 150, r: 20 }], keep: [], canRotate: true }), b = new AF.Board(poly, 600, 400, [{ x: 200, y: 150, r: 20 }], l);
+  l.forEach(q => assert.ok(b.free(q.x, q.y, q.q, q)));
+});
+
+test('L parts nest closer by outline than by hull, and never touch', () => {
+  const p = read(ell, 6.35), poly = new AF.Shape(p.h, 3, 3, p.outline), hull = new AF.Shape(p.h, 3, 3);
+  for (const [X, Y, gap] of [[600, 400, 3], [300, 300, 3], [500, 500, 12]]) {
+    const a = AF.arrange({ shape: new AF.Shape(p.h, gap, 3, p.outline), X, Y, bad: [], keep: [], canRotate: true }), b = AF.arrange({ shape: new AF.Shape(p.h, gap, 3), X, Y, bad: [], keep: [], canRotate: true });
+    assert.ok(a.length >= b.length, `${X}x${Y}`);
+    for (let i = 0; i < a.length; i++) for (let j = 0; j < i; j++) assert.ok(polyDist(placed(p, a[i]), placed(p, a[j])) >= gap - 0.01, `${X}x${Y} gap ${gap}`);
+  }
+  assert.ok(AF.arrange({ shape: poly, X: 600, Y: 400, bad: [], keep: [], canRotate: true }).length > AF.arrange({ shape: hull, X: 600, Y: 400, bad: [], keep: [], canRotate: true }).length);
+});
+
+test('edge margin and rotated copies hold with outlines', () => {
+  const p = read(stick, 6.35), edge = 12, sh = new AF.Shape(p.h, 3, edge, p.outline);
+  const l = AF.arrange({ shape: sh, X: 700, Y: 500, bad: [], keep: [], canRotate: true });
+  assert.ok(l.length >= 3);
+  l.forEach(c => placed(p, c).flat().forEach(([x, y]) => assert.ok(x >= edge - 0.01 && y >= edge - 0.01 && x <= 700 - edge + 0.01 && y <= 500 - edge + 0.01, JSON.stringify(c))));
+  const t = AF.generate(p, l, 'a', -5), at = cuts(t);
+  assert.ok(at.every(([x, y]) => x > 0 && x < 700 && y > 0 && y < 500));
+});
+
+test('the preview toolpath keeps its shape and stays small', () => {
+  const p = read(stick, 6.35), t = AF.thin(p.strokes), total = t.reduce((n, s) => n + s.length, 0);
+  assert.ok(total <= 1500 && total > 20, 'points: ' + total);
+  // Nowhere does a drawn line cut across the cut by more than a millimetre.
+  const near = (q, s) => Math.min(...s.slice(1).map((b, i) => { const a = s[i], dx = b.x - a.x, dy = b.y - a.y, u = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.x - a.x - u * dx, q.y - a.y - u * dy); }));
+  p.strokes.forEach(s => { const m = t.map(x => near(s[0], x)); assert.ok(Math.min(...m) < 1.0); });
+  p.strokes.forEach((s, i) => { const drawn = t.find(x => Math.hypot(x[0].x - s[0].x, x[0].y - s[0].y) < 1e-6); if (drawn) s.forEach(q => assert.ok(near(q, drawn) < 1.0)); });
+});
+
+test('outlines are fast enough while dragging', () => {
+  const p = read(stick, 6.35), sh = new AF.Shape(p.h, 3, 3, p.outline), q = read(ell, 6.35), sq = new AF.Shape(q.h, 3, 3, q.outline);
+  for (const [s, X, Y] of [[sh, 482.6, 304.8], [sh, 1220, 1220], [sq, 610, 400], [sq, 1220, 2440]]) {
+    const t = Date.now(), n = AF.arrange({ shape: s, X, Y, bad: [{ x: 200, y: 200, r: 20 }], keep: [], canRotate: true }).length, ms = Date.now() - t;
+    console.log(`outline ${X}x${Y}: ${n} parts, ${ms} ms`);
+    assert.ok(ms < 1500);
+  }
+});

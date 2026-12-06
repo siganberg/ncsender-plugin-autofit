@@ -19,6 +19,7 @@ Tap a spot on the preview and press **Move spindle here**, or drag the spindle m
 
 ## Good to know
 
+- Parts with a notch (an L, a pushstick) are packed by the outline of their cut, so one copy can reach into another's notch. Round and convex parts, and programs whose outline can't be worked out, are packed as before.
 - Cuts stay 3 mm away from bad areas.
 - Up to 500 parts are placed at a time.
 - Programs with macros, relative starts, several workspaces or a rotary axis are refused.
