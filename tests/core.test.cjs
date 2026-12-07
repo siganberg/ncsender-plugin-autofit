@@ -1461,3 +1461,268 @@ test('fill: a part put on Fill with the layout kept shares the room with the oth
   assert.ok(count(then, 2) > 1, 'the part put on Fill got its share');
   clear3(then);
 });
+
+// ---- the user's pushstick (long, one bend, a dowel hole): copies interlock on a 12 x 19 in board
+const ringPath = (pts, z = -2) => `G21 G90\nG0 Z5\nG0 X${pts[0][0]} Y${pts[0][1]}\nG1 Z${z} F300\n` + pts.map(([x, y], i) => (i ? `G1 X${x} Y${y}${i === 1 ? ' F1500' : ''}` : '')).filter(Boolean).concat(`G1 X${pts[0][0]} Y${pts[0][1]}`).join('\n') + '\nG0 Z5\nM30';
+// The user's pushstick: long, with a bend, 394 x 196 mm, and a dowel hole each side.
+const stickPoints = [[-192, -100], [-174, -100], [-170, -99], [-168, -97], [177, -97], [179, -96], [182, -92], [182, -75], [183, -71], [195, -65], [198, -62], [200, -59], [200, -53], [199, -50], [195, -46], [192, -45], [186, -45], [-52, -40], [-58, -38], [-63, -33], [-64, -33], [-71, -25], [-72, -25], [-79, -19], [-80, -19], [-87, -11], [-88, -11], [-95, -4], [-96, -1], [-96, 5], [-95, 7], [-93, 18], [-92, 20], [-89, 36], [-88, 38], [-85, 54], [-83, 64], [-82, 72], [-84, 82], [-88, 88], [-89, 89], [-89, 91], [-98, 97], [-106, 100], [-116, 101], [-125, 99], [-130, 96], [-136, 90], [-136, 89], [-138, 88], [-141, 83], [-143, 71], [-158, -16], [-159, -21], [-164, -26], [-165, -29], [-167, -30], [-167, -31], [-168, -32], [-168, -33], [-170, -34], [-171, -37], [-176, -39], [-189, -40], [-193, -41], [-194, -43], [-195, -43], [-199, -48], [-200, -53], [-200, -92], [-198, -97], [-196, -99]].map(([x, y]) => [x * 0.96, y * 0.96]);
+const stickHole = (x, y, r) => `G0 Z5\nG0 X${x + r} Y${y}\nG1 Z-2 F300\nG2 X${x + r} Y${y} I${-r} J0 F1000`;
+const stickProgram = ringPath(stickPoints).replace('G0 Z5\nM30', stickHole(-115, 40, 7) + '\nG0 Z5\nM30');
+
+
+test('nest: pushstick copies interlock where their hulls cannot', () => {
+  const stick = read(stickProgram), board = (X, Y, nest) => nestedBoard([stick], false, 3, X, Y, undefined, nest);
+  assert.equal(board(482.6, 304.8, true).length, 2);
+  const tight = board(482.6, 280, true), hulls = board(482.6, 280, false);
+  assert.equal(tight.length, 2);
+  assert.equal(hulls.length, 1);
+  assert.ok(tightest(tight, [stick], false) >= 3 - 0.01, 'copies closer than the gap');
+  // turned the other way (19 x 12 in)
+  assert.equal(board(280, 482.6, true).length, 2);
+});
+
+test('stock is limited to the machine travel', () => {
+  const rect = { kind: 'rect', x: 900, y: 500, d: 300, pts: null };
+  assert.ok(AF.limitStock(rect, 814, 1235));
+  assert.deepEqual([rect.x, rect.y], [814, 500]);
+  const fine = { kind: 'rect', x: 300, y: 300, d: 300, pts: null };
+  assert.ok(!AF.limitStock(fine, 814, 1235) && fine.x === 300);
+  assert.ok(!AF.limitStock(fine, undefined, 0), 'no travel known: no limit');
+  const ring = { kind: 'circle', x: 1, y: 1, d: 1000, pts: null };
+  AF.limitStock(ring, 814, 600);
+  assert.equal(ring.d, 600);
+  // An L with its long arm past the travel keeps square corners, the corner where the arms meet included.
+  const L = { kind: 'free', pts: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 200 }, { x: 300, y: 200 }, { x: 300, y: 700 }, { x: 0, y: 700 }] };
+  assert.ok(AF.limitStock(L, 814, 600));
+  assert.ok(L.pts.every(p => p.x <= 814 && p.y <= 600) && AF.square(L.pts) && !AF.selfCrossing(L.pts));
+});
+
+test('rotation off: the layout is kept in the header and parts keep the program\'s angle', () => {
+  const stick = read(stickProgram), fits = [AF.scaled(stick, 1, false)], shape = new AF.Shape(fits.map(f => f.h), 3, 3, fits.map(f => f.nest));
+  const run = canRotate => AF.arrange({ shape, X: 700, Y: 500, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate }], budget: 120 });
+  assert.ok(run(true).some(p => (p.q & 3) !== 0), 'the layout uses turns when it may');
+  assert.ok(run(false).every(p => (p.q & 3) === 0), 'no part is turned');
+  assert.ok(run(true).length >= run(false).length);
+  const base = { mat: { kind: 'rect', x: 700, y: 500 }, gap: 3, edge: 3, nest: true, bad: [], qty: [1], fill: [true], extra: [0], fit: [0] };
+  const off = AF.generate([stick], [{ x: 200, y: 150, q: 0 }], ['a'], -5, true, undefined, false, { ...base, rotate: false });
+  assert.equal(AF.readLayout(off).rotate, false);
+  assert.equal(AF.readLayout(AF.generate([stick], [{ x: 200, y: 150, q: 0 }], ['a'], -5, true, undefined, false, base)).rotate, true);
+});
+
+test('the preview toolpath keeps its shape, draws opposite arcs, and stays small', () => {
+  const p = read(stickProgram), t = AF.thin(p.strokes), total = t.reduce((n, s) => n + s.length, 0);
+  assert.ok(total <= 1500 && total > 20, 'points: ' + total);
+  const near = (q, s) => Math.min(...s.slice(1).map((b, i) => { const a = s[i], dx = b.x - a.x, dy = b.y - a.y, u = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(q.x - a.x - u * dx, q.y - a.y - u * dy); }));
+  // no drawn line cuts across the part: every point of the cut is within a millimetre of what is drawn
+  p.strokes.forEach(s => s.forEach(q => assert.ok(Math.min(...t.map(x => near(q, x))) < 1.0)));
+  const circle = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG2 X20 Y0 I10 J0 F1000\nG0 Z5\nG0 X0 Y0\nG1 Z-2\nG3 X20 Y0 I10 J0\nG0 Z5\nM30');
+  assert.equal(AF.thin(circle.strokes).length, 2);
+});
+
+test('fit stock to parts: the smallest stock that holds the counts, inside the machine travel', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const job = qty => [{ type: 0, qty, canRotate: true }];
+  const holds = (X, Y, qty) => AF.arrange({ shape, X, Y, bad: [], keep: [], jobs: job(qty), budget: 40 }).length >= qty;
+  // Y given: the least X; a hair less no longer holds the parts
+  const x = AF.fitStock({ shape, jobs: job(2), solve: 'x', X: 0, Y: 304.8, maxX: 814, maxY: 1235 });
+  assert.ok(x.ok && x.y === 304.8 && holds(x.x, 304.8, 2) && !holds(x.x - 3, 304.8, 2), JSON.stringify(x));
+  // X given: the least Y, which nests the pair (a board 482.6 wide needs about 262 for two)
+  const y = AF.fitStock({ shape, jobs: job(2), solve: 'y', X: 482.6, Y: 0, maxX: 814, maxY: 1235 });
+  assert.ok(y.ok && y.x === 482.6 && y.y < 270 && y.y > 250 && holds(482.6, y.y, 2) && !holds(482.6, y.y - 3, 2), JSON.stringify(y));
+  // Both: holds the parts, and is no bigger than the pair needs side by side
+  const both = AF.fitStock({ shape, jobs: job(2), solve: 'both', maxX: 814, maxY: 1235 });
+  assert.ok(both.ok && holds(both.x, both.y, 2) && both.x * both.y < 482.6 * 262 * 1.03, JSON.stringify(both));
+  // Not past the machine's travel: four do not fit 814 x 305 and it says so
+  const none = AF.fitStock({ shape, jobs: job(4), solve: 'x', X: 0, Y: 304.8, maxX: 814, maxY: 1235 });
+  assert.ok(!none.ok && none.x === 814);
+  // A part on Fill has no count to size for; no counts, nothing to do
+  assert.equal(AF.fitStock({ shape, jobs: [{ type: 0, qty: Infinity, canRotate: true }], solve: 'x', X: 0, Y: 300 }).error, 'fill');
+  assert.equal(AF.fitStock({ shape, jobs: job(0), solve: 'x', X: 0, Y: 300 }).error, 'none');
+});
+
+test('nest: a cut split into open strokes (tabs) is nested by the shape it encloses', () => {
+  // The pushstick's perimeter in two open runs with a gap between them, as a CAM program with a tab leaves it.
+  const cut = (pts, z = -2) => ['G0 Z5', 'G0 X' + pts[0][0] + ' Y' + pts[0][1], 'G1 Z' + z + ' F300', ...pts.slice(1).map(([x, y], i) => 'G1 X' + x + ' Y' + y + (i === 0 ? ' F1500' : ''))];
+  const k = 36, open = ['G21 G90', 'T1 M6', ...cut(stickPoints.slice(0, k + 1)), ...cut(stickPoints.slice(k + 1).concat([stickPoints[0]])), 'G0 Z5', 'M30'].join('\n');
+  const prog = read(open), closed = read(stickProgram);
+  assert.ok(prog.nest && prog.nestWhy === '', 'the open cut can be nested: ' + prog.nestWhy);
+  assert.ok(closed.nest);
+  const board = (p, X, Y, nest) => nestedBoard([p], false, 3, X, Y, undefined, nest);
+  assert.equal(board(prog, 482.6, 280, true).length, 2);
+  assert.equal(board(prog, 482.6, 280, false).length, 1);
+  assert.ok(tightest(board(prog, 482.6, 280, true), [prog], false) >= 3 - 0.01);
+  // A box cut in two open runs is still convex: nothing to nest.
+  const box = read(['G21 G90', 'T1 M6', ...cut([[0, 0], [100, 0], [100, 40]]), ...cut([[96, 40], [0, 40], [0, 0]]), 'G0 Z5', 'M30'].join('\n'));
+  assert.equal(box.nest, null);
+});
+
+test('units put back after the last move (a laser program ends with G20) are not a mix', () => {
+  const ok = read('G21 G90\nG0 X0 Y0\nG1 Z-2 F300\nG1 X50 Y0 F900\nG1 X50 Y20\nG1 X0 Y20\nG1 X0 Y0\nG0 Z5\nM30\nG20');
+  assert.equal(ok.inches, false);
+  assert.ok(Math.abs(ok.w - 56.35) < 0.1);
+  assert.ok(AF.readProgram('G20\nG1 X1 Y0 F5\nG21\nG1 X5 Y0\nM30', () => 3).error, 'a change before the cut is still refused');
+});
+
+test('nest: a part with many notches is packed by pieces that cover it, as fine as the limit allows', () => {
+  const combOf = (teeth, bit) => {
+    const pts = [[0, 0], [20 * teeth, 0], [20 * teeth, 40]];
+    for (let i = 0; i < teeth; i++) pts.push([20 * teeth - 15 - i * 20, 40], [20 * teeth - 15 - i * 20, 20], [20 * teeth - 25 - i * 20, 20], [20 * teeth - 25 - i * 20, 40]);
+    pts.push([0, 40]);
+    return read(outline(pts), bit);
+  };
+  const fine = combOf(14);
+  assert.ok(fine.nest && fine.nest.pieces.length > 14 && fine.nest.pieces.length <= 60, 'a comb keeps its teeth: ' + (fine.nest && fine.nest.pieces.length));
+  // More notches than pieces are allowed: pieces are joined. Read with a smaller bit: an 800 mm comb is outlined on a
+  // coarser grid, where the cut of a 6.35 mm bit closes the notches up to shallow dents (not worth nesting by).
+  const comb = combOf(40, 3.175);
+  assert.ok(comb.nest, 'nestable: ' + comb.nestWhy);
+  assert.ok(comb.nest.pieces.length <= 60, 'pieces: ' + comb.nest.pieces.length);
+  const inPiece = (v, pc) => pc.p.every((a, i) => { const b = pc.p[(i + 1) % pc.p.length]; return (b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x) >= -1e-6; });
+  const flat = comb.strokes.flat();
+  assert.ok(flat.every(v => comb.nest.pieces.some(pc => inPiece(v, pc))), 'every point of the cut is inside a piece');
+  const f = AF.scaled(comb, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  assert.ok(AF.arrange({ shape, X: 900, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }).length >= 2);
+});
+
+test('nest: a bad area in a hollow of a part is clear of it, and on the part is not', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, false), nest = new AF.Shape([f.h], 2, 2, [f.nest]), hull = new AF.Shape([f.h], 2, 2);
+  const knot = (x, y, r = 3) => [{ x: 500 + x - l.cx, y: 500 + y - l.cy, r }];
+  const free = (shape, bad) => new AF.Board(shape, 1000, 1000, bad).free(500, 500, 0);
+  assert.ok(free(nest, knot(40, 40)), 'in the hollow of the L');
+  assert.ok(!free(hull, knot(40, 40)), 'the hull has no hollow');
+  assert.ok(!free(nest, knot(10, 10)), 'on the part');
+  assert.ok(!free(nest, knot(10, 40, 8)), 'too close to the arm');
+  // Layouts round knots stay legal, and a hollow can take the knot
+  const bad = [{ x: 150, y: 150, r: 5 }, { x: 40, y: 220, r: 4 }];
+  for (const shape of [nest, hull]) {
+    const lay = AF.arrange({ shape, X: 300, Y: 300, bad, keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 120 });
+    const b = new AF.Board(shape, 300, 300, bad, lay);
+    lay.forEach(q => assert.ok(b.free(q.x, q.y, shape.vq(q), q)));
+    shape.count = lay.length;
+  }
+  assert.ok(nest.count >= hull.count, nest.count + ' vs ' + hull.count);
+});
+
+test('arrange at a few base angles: never fewer parts, every part legal, turned parts carry their angle', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const jobs = [{ type: 0, qty: Infinity, canRotate: true }];
+  const angles = AF.sideAngles ? AF.sideAngles(shape, 0, 3) : null;
+  let gained = 0;
+  for (const [X, Y] of [[610, 400], [900, 600], [700, 500], [533, 229]]) {
+    const o = { shape, X, Y, bad: [], keep: [], jobs, budget: 60 };
+    const plain = AF.arrange(o), best = AF.arrangeAngles(o);
+    assert.ok(best.length >= plain.length, `${X}x${Y}: ${best.length} vs ${plain.length}`);
+    if (best.length > plain.length) { gained++; assert.ok(best.some(p => p.a), 'the gain came from a turned base angle'); }
+    const b = new AF.Board(shape, X, Y, [], best);
+    best.forEach(p => assert.ok(b.free(p.x, p.y, shape.vq(p), p), `${X}x${Y} part at ${p.x},${p.y} turn ${p.a}`));
+    // and nothing is closer than the gap by the real outlines
+    best.forEach((p, i) => best.forEach((q, j) => { if (i < j) assert.ok(shape.clear(shape.vq(p), shape.vq(q), p.x - q.x, p.y - q.y)); }));
+  }
+  assert.ok(gained >= 1, 'a board where a few extra angles fit another part');
+  // kept parts, several programs, rotation off: left to the plain layout
+  const kept = AF.arrange({ shape, X: 700, Y: 500, bad: [], keep: [], jobs, budget: 60 }).slice(0, 1).map(p => ({ ...p, fixed: true }));
+  assert.ok(AF.arrangeAngles({ shape, X: 700, Y: 500, bad: [], keep: kept, jobs, budget: 60 }).every(p => !p.a));
+  assert.ok(AF.arrangeAngles({ shape, X: 610, Y: 400, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: false }], budget: 60 }).every(p => (p.q & 3) === 0 && !p.a));
+});
+
+test('review fixes: angle layouts read back, no infinite stock, the winner\'s base is told', () => {
+  const tri = read(triangle), f = AF.scaled(tri, 1, false), shape = new AF.Shape([f.h], 3, 3);
+  const jobs = [{ type: 0, qty: Infinity, canRotate: true }], info = {};
+  const o = { shape, X: 610, Y: 400, bad: [], keep: [], jobs, budget: 60, info };
+  const best = AF.arrangeAngles(o);
+  best.forEach(p => assert.ok(!p.a || (p.a > 0 && p.a < 90), 'a turn is kept in 0 to 90: ' + p.a));
+  // A layout turned at a base angle comes back from its own header as it was
+  const meta = { mat: { kind: 'rect', x: 610, y: 400 }, gap: 3, edge: 3, nest: false, bad: [], qty: [best.length], fill: [true], extra: [0], fit: [0] };
+  const lay = AF.readLayout(AF.generate([tri], best, ['t'], -5, true, [1], false, meta));
+  assert.equal(lay.parts.length, best.length);
+  lay.parts.forEach((p, i) => { assert.ok(Math.abs((p.a || 0) - (best[i].a || 0)) < 1e-4 && p.q === (best[i].q & 3), `part ${i}`); });
+  assert.equal(info.base[0], best.length, 'what fits is what the winning layout holds');
+  // A size is always finite: no travel known and no time to search
+  for (const solve of ['x', 'y', 'both']) {
+    const r = AF.fitStock({ shape, jobs: [{ type: 0, qty: 60, canRotate: true }], solve, X: 300, Y: 200, time: 1 });
+    assert.ok(Number.isFinite(r.x) && Number.isFinite(r.y), solve + ' ' + JSON.stringify(r));
+  }
+});
+
+test('a better layout: the empty rectangle left over, and a search over base angles a step at a time', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]), R = AF.rect(400, 300);
+  const board = AF.emptyArea(shape, R, [], []);
+  assert.ok(Math.abs(board - 400 * 300) / (400 * 300) < 0.02, 'an empty board is all empty: ' + board);
+  const one = [{ x: 60, y: 60, q: 0, fixed: false, skip: false }];
+  const withOne = AF.emptyArea(shape, R, [], one);
+  assert.ok(withOne < board && withOne > board * 0.5, 'a part takes some of it: ' + withOne);
+  assert.ok(AF.emptyArea(shape, R, [], [{ ...one[0], skip: true }]) > board * 0.98, 'an omitted part takes none');
+  assert.ok(AF.emptyArea(shape, R, [{ x: 200, y: 150, r: 60 }], []) < board * 0.8, 'a bad area takes some');
+  // a part in the middle leaves less in one piece than the same part in the corner
+  assert.ok(AF.emptyArea(shape, R, [], [{ x: 200, y: 150, q: 0 }]) < withOne);
+  const o = { shape, region: R, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 40 };
+  const s = AF.angleSearch(o), seen = [];
+  let r, steps = 0;
+  while ((r = s.next()) && steps++ < 60) {
+    seen.push(r);
+    assert.ok(r.n >= 0 && r.empty >= 0 && r.list.length === r.n);
+    const b = new AF.Board(shape, R, 0, [], r.list);
+    r.list.forEach(p => assert.ok(b.free(p.x, p.y, shape.vq(p), p), `angle ${r.deg}: part at ${p.x},${p.y}`));
+    r.list.forEach(p => assert.ok(!p.a || (p.a > 0 && p.a < 90)));
+  }
+  assert.equal(seen[0].deg, 0, 'the layout as it is comes first');
+  assert.ok(seen.length >= 8 && seen.length < 60, 'a few angles, then it ends: ' + seen.length);
+  assert.equal(new Set(seen.map(x => x.deg)).size, seen.length, 'no angle twice');
+  assert.ok(seen.some(x => Math.abs(x.deg) > 0.5 && Math.abs(x.deg) < 45));
+  assert.equal(s.next(), null);
+});
+
+test('nest: the quick hull tests keep their slack, so a bad area is never closer than the clearance by the real outline', () => {
+  const cut = (pts, z = -2) => ['G0 Z5', 'G0 X' + pts[0][0] + ' Y' + pts[0][1], 'G1 Z' + z + ' F300', ...pts.slice(1).map(([x, y], i) => 'G1 X' + x + ' Y' + y + (i === 0 ? ' F1500' : ''))];
+  const k = 36, open = read(['G21 G90', 'T1 M6', ...cut(stickPoints.slice(0, k + 1)), ...cut(stickPoints.slice(k + 1).concat([stickPoints[0]])), 'G0 Z5', 'M30'].join('\n'));
+  const f = AF.scaled(open, 1, false), shape = new AF.Shape([f.h], 6.35, 12.7, [f.nest]);
+  assert.ok(f.nest, 'an open-stroke cut is nested');
+  // a piece may poke past the hull, and the shape knows by how much, so the quick hull tests are trusted only with that to spare
+  let poke = 0;
+  for (let q = 0; q < 4; q++) shape.piecesOf(q).forEach(pc => pc.v.forEach(v => { for (let d = 0; d < 64; d++) poke = Math.max(poke, v.x * Math.cos(d * Math.PI / 32) + v.y * Math.sin(d * Math.PI / 32) + pc.r - shape.h[q][d]); }));
+  assert.ok(shape.slack >= poke, `slack ${shape.slack} covers ${poke}`);
+  const bad = [{ x: 200, y: 300, r: 12.7 }, { x: 560, y: 600, r: 12.7 }, { x: 150, y: 900, r: 12.7 }];
+  const lay = AF.arrange({ shape, X: 700, Y: 1100, bad, keep: [], jobs: [{ type: 0, qty: 6, canRotate: true }], budget: 120 });
+  assert.equal(lay.length, 6);
+  const clear = (kn, p) => Math.min(...shape.piecesOf(shape.vq(p)).map(pc => { const x = kn.x - p.x, y = kn.y - p.y; let inn = true, d = Infinity; pc.v.forEach((a, i) => { const b = pc.v[(i + 1) % pc.v.length], ex = b.x - a.x, ey = b.y - a.y, f2 = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1e-12))); if (ex * (y - a.y) - ey * (x - a.x) < 0) inn = false; d = Math.min(d, Math.hypot(x - a.x - f2 * ex, y - a.y - f2 * ey)); }); return (inn ? 0 : d) - pc.r - kn.r; }));
+  bad.forEach(kn => lay.forEach(p => assert.ok(clear(kn, p) >= 3 - 0.01, `bad area at ${kn.x},${kn.y}: ${clear(kn, p).toFixed(2)}`)));
+});
+
+test('the angle search closes in on a good angle first and stops once something clearly better stands', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]), R = AF.rect(900, 600);
+  const s = AF.angleSearch({ shape, region: R, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }), seen = [];
+  let r;
+  while ((r = s.next())) seen.push(r);
+  const plain = seen[0], best = seen.reduce((b, x) => (s.better(x, b) ? x : b), plain);
+  assert.ok(best.n > plain.n, 'an angle holds more: ' + best.n + ' vs ' + plain.n);
+  assert.ok(seen.length < 15, 'it stops early: ' + seen.length + ' angles');
+  // the angles tried after the straight sides are close to the best one found there, not the 15 degree grid
+  const side = seen.slice(1, 4), top = side.reduce((b, x) => (s.better(x, b) ? x : b), side[0]);
+  assert.ok(seen.slice(4, 6).some(x => Math.abs(x.deg - top.deg) <= 5.01), 'close to ' + top.deg + ': ' + seen.slice(4, 6).map(x => x.deg));
+  // no strong result: it looks over the whole range
+  const flat = AF.angleSearch({ shape, region: AF.rect(700, 500), bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 40 });
+  let n = 0;
+  while (flat.next()) n++;
+  assert.ok(n >= 12, 'a board with nothing better is searched widely: ' + n);
+});
+
+test('review fixes 2: the search and the empty rectangle work for convex parts and with Nest off', () => {
+  const box = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG1 X100 Y0 F900\nX100 Y60\nX0 Y60\nX0 Y0\nG0 Z5\nM30'), f = AF.scaled(box, 1, false), tri = AF.scaled(read(triangle), 1, false);
+  for (const fit of [f, tri]) for (const nests of [[fit.nest], undefined]) {
+    const shape = new AF.Shape([fit.h], 3, 3, nests), s = AF.angleSearch({ shape, region: AF.rect(400, 300), bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 30 });
+    let r, n = 0;
+    while ((r = s.next()) && n < 40) { n++; assert.ok(Number.isFinite(r.empty)); }
+    assert.ok(n >= 5, 'it searched: ' + n);
+    assert.ok(AF.emptyArea(shape, AF.rect(400, 300), [], [{ x: 150, y: 150, q: 0 }]) > 0);
+  }
+});
+
+test('review fixes 2: with the hull as the only test, parts kept in place stay in place', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false);
+  const hullShape = new AF.Shape([f.h], 3, 3), fine = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const lay = AF.arrange({ shape: hullShape, X: 900, Y: 600, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 });
+  const b = new AF.Board(fine, 900, 600, [], lay);
+  lay.forEach(p => assert.ok(b.free(p.x, p.y, fine.vq(p), p), 'a part laid out by hulls is free by the real outlines'));
+  const kept = lay.map(p => ({ ...p, fixed: true })), again = AF.arrange({ shape: hullShape, fine, X: 900, Y: 600, bad: [], keep: kept, jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 });
+  kept.forEach((p, i) => assert.ok(again.some(q => Math.abs(q.x - p.x) < 1e-6 && Math.abs(q.y - p.y) < 1e-6 && q.q === p.q), `kept part ${i} stays`));
+});

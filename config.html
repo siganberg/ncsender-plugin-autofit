@@ -41,6 +41,11 @@
     border: 1px solid var(--af-line); border-radius: 8px; font-weight: 400; font-size: 15px;
   }
   #af-root .af-short { width: 92px; }
+  /* Gap and Edge: the - value + box of the unit-input library with the unit after it. */
+  #af-root .af-ustep { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--color-text-secondary); font-weight: 400; font-size: 15px; }
+  #af-root .af-ustep .nc-step { width: 128px; height: 38px; border-radius: 8px; }
+  #af-root .af-ustep .nc-step-btn { min-height: 0 !important; height: auto !important; display: flex !important; align-items: center !important; justify-content: center !important; padding: 0 !important; line-height: 1 !important; font-size: 20px !important; }
+  #af-root .af-ustep .nc-step > input { font-size: 16px; font-family: inherit; text-align: center; padding: 0 2px; color: var(--color-text-primary); }
   #af-root .af-dim {
     position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; width: 92px; margin: 0; padding: 0 8px 0 2px;
     background: var(--color-surface); border: 1px solid var(--af-line); border-radius: 8px; color: var(--color-text-secondary); font-size: 14px; font-weight: 400;
@@ -57,6 +62,9 @@
   #af-root .af-kinds button[aria-pressed=true] { background: var(--color-accent); }
   #af-root .af-kinds button[aria-pressed=true] svg { stroke: #fff; }
   #af-root .af-gap { margin-left: 8px; }
+  #af-root .af-sizes [hidden] { display: none !important; }
+  #af-root .af-axes button { width: auto; padding: 0 12px; font-weight: 600; font-size: 14px; color: var(--color-text-secondary); }
+  #af-root .af-axes button[aria-pressed=true] { color: #fff; }
   #af-root .af-num input {
     width: 100%; border: 0; background: none; padding: 10px 6px; font-size: 16px; font-family: inherit; text-align: right;
     color: var(--color-text-primary); border-radius: 8px; appearance: textfield; -moz-appearance: textfield;
@@ -79,7 +87,8 @@
   #af-root .af-pick .af-more, #af-root .af-picking .af-item .af-more { display: none; }
   #af-root .af-picking .af-item[data-p] { cursor: pointer; }
   #af-root .af-band { fill: color-mix(in srgb, var(--color-accent) 16%, transparent); stroke: var(--color-accent); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
-  #af-root .af-off { --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
+  #af-root .af-off { --af-g: 0; --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
+  #af-root .af-item.af-drag { --af-f: color-mix(in srgb, var(--af-c, var(--color-accent)) 10%, transparent); --af-g: 0.1; }
   /* An omitted part keeps its place and its number, but is drawn as an outline and its number is struck out. */
   #af-root .af-off text { opacity: 0.6; text-decoration: line-through; }
   /* The dots that open a part's menu: over the middle of the part, on its number, while the pointer is on it (always on the selected part, for touch). */
@@ -253,6 +262,17 @@
   #af-root .af-file b small { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--color-text-secondary); }
   #af-root .af-group { padding: 12px 8px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-secondary); }
   #af-root .af-nothing { padding: 28px 12px; text-align: center; color: var(--color-text-secondary); }
+  /* A tall window (the Pi turned upright): the parts lie in a strip over the drawing, so the drawing keeps the width,
+     and the controls stay at its right as in a wide window. */
+  @media (orientation: portrait) and (min-width: 901px) {
+    #af-root .af-mid { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+    #af-root .af-parts { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: stretch; border-right: 0; border-bottom: 1px solid var(--af-line); max-height: 150px; }
+    #af-root .af-phead { flex: 0 0 250px; border-bottom: 0; border-right: 1px solid var(--af-line); }
+    #af-root .af-plist { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
+    #af-root .af-plist .af-chip { flex: 0 0 330px; }
+    #af-root .af-left { grid-column: 1; grid-row: 2; }
+    #af-root .af-side { grid-column: 2; grid-row: 2; }
+  }
   @media (max-width: 900px) {
     #af-root { height: auto; min-height: 100vh; overflow-y: auto; }
     #af-root .af-mid { display: block; flex: none; }
@@ -267,6 +287,534 @@
 
 <div id="af-root"><div class="af-note"><h2>AutoFit</h2><p>Reading the program</p></div></div>
 
+<script>
+/* ncsender-unit-input 0.1.9 (tmuka/ncsender-unit-input): number fields that take any unit, with - + steppers. */
+// Generated from src/unit-input.js by build.mjs: edit that, then npm run build.
+var NcUnitInput = (function () {
+/**
+ * Unit-aware number fields for ncSender plugins (from QuickCut).
+ *
+ * Plugins keep lengths in mm and show them in the machine's units (inches
+ * when ncSender's unitsPreference is 'imperial'). An operator can type a
+ * value in either unit and it is converted:
+ *   6.35        -> 6.35 (no unit: already in the machine's units)
+ *   math too: 8mm*2  4+6  1in+4mm  (1/4"+2mm)/2
+ *   .25in  .25"  1/4"  1-1/2"  1 1/2 in  6.35mm  0.635cm
+ *   feeds also: 100ipm  100 in/min  2540 mm/min  1500mm/m
+ *               42.333mm/s  1.667ips  (per second -> per minute)
+ *
+ * Written as plain ES5 functions so the same text can be pasted into a
+ * plugin's config.html (dist/unit-input.global.js), required from Node
+ * (dist/unit-input.cjs) or imported and bundled (this file).
+ */
+
+var MM_PER_INCH = 25.4;
+
+// What's typed into a length or feed field, in mm or inches whatever the
+// machine uses, as a number in the machine's units (inches when imperial,
+// else mm): 6.35, 1/4", 1-1/2 in, 6.35mm, 0.635cm; feeds also 100ipm,
+// 2540 mm/min, 1.667ips. No unit means the machine's units already. null
+// when it can't be read. QuickCut's parser (parseUnitQuantity), plus
+// simple math from Spoilboard Toolbox (parseUnitMath) when it isn't a single value.
+function parseUnitValue(text, isImperial, kind) {
+  // A decimal comma (1,5mm, ,25in) reads as a point, but not one before
+  // exactly three digits: 1,000 or 2,540 may be a thousands separator, and
+  // 1 or 2.54 instead would be quietly wrong, so that's unreadable. After a
+  // 0 (0,125) it can only be a decimal.
+  text = String(text == null ? '' : text);
+  if (THOUSANDS.test(text)) return null;
+  text = text.replace(/,/g, '.');
+  var one = parseUnitQuantity(text, isImperial, kind);
+  return one !== null ? one : parseUnitMath(text, isImperial, kind);
+}
+// Why parseUnitValue can't read text, when it's a comma before exactly three
+// digits: a message to show the operator, e.g. "1,000 could be 1000 or
+// 1.000: write 1000, or 1,0 for a decimal". null otherwise.
+function unitValueProblem(text) {
+  var m = THOUSANDS.exec(String(text == null ? '' : text));
+  if (!m) return null;
+  // The decimal with the comma shortened (1,0), or with a point when it can't be (1.125).
+  var short = m[3].replace(/0+$/, '') || '0';
+  return m[2] + ',' + m[3] + ' could be ' + m[2] + m[3] + ' or ' + m[2] + '.' + m[3] + ': write ' + m[2] + m[3] + ', or ' +
+    (short.length < 3 ? m[2] + ',' + short : m[2] + '.' + m[3]) + ' for a decimal';
+}
+// A comma that may be a thousands separator: digits not starting with 0, a
+// comma, exactly three digits.
+var THOUSANDS = /(^|[^\d])([1-9]\d*),(\d{3})(?!\d)/;
+// mm per unit (per minute for feeds) of the units a field takes.
+function unitMmPer(kind) {
+  var MM_PER = { mm: 1, cm: 10, 'in': 25.4, inch: 25.4, inches: 25.4, '"': 25.4 };
+  if (kind === 'feed') {
+    // Per minute (what G94 feeds use); "/m" is read as per minute.
+    MM_PER['mm/min'] = 1;
+    MM_PER['mm/m'] = 1;
+    MM_PER['in/min'] = 25.4;
+    MM_PER['in/m'] = 25.4;
+    MM_PER['inch/min'] = 25.4;
+    MM_PER.ipm = 25.4;
+    // Per second, scaled to per minute.
+    MM_PER['mm/s'] = 60;
+    MM_PER['mm/sec'] = 60;
+    MM_PER['in/s'] = 25.4 * 60;
+    MM_PER['in/sec'] = 25.4 * 60;
+    MM_PER.ips = 25.4 * 60;
+  }
+  return MM_PER;
+}
+// Simple math in a field, as CAD tools allow: + - * / and brackets, each
+// number with or without a unit: 8mm*2, 4+6, 1in+4mm, (1/4"+2mm)/2. A
+// number without a unit is in the machine's units when added or
+// subtracted, else a plain factor. null when it can't be read, or for a
+// length times a length or anything divided by a length or by 0.
+function parseUnitMath(text, isImperial, kind) {
+  var s = String(text == null ? '' : text).trim().toLowerCase().replace(/[”″]/g, '"').replace(/''/g, '"');
+  var per = unitMmPer(kind), k = isImperial ? 25.4 : 1, i = 0;
+  var ws = function() { while (s[i] === ' ') i++; };
+  // A number, a fraction (1/4) and a unit: { v: mm, or the bare number;
+  // d: 1 for a length (or feed), 0 for a plain number }.
+  var quantity = function() {
+    var m = /^(?:(\d+)\/(\d+)(?![\d.])|(\d+(?:\.\d*)?|\.\d+))\s*([a-z"]+(?:\/[a-z]+)?)?/.exec(s.slice(i));
+    if (!m || +m[2] === 0) return null;
+    i += m[0].length;
+    var v = m[1] != null ? m[1] / m[2] : parseFloat(m[3]);
+    if (!m[4]) return { v: v, d: 0 };
+    return Object.prototype.hasOwnProperty.call(per, m[4]) ? { v: v * per[m[4]], d: 1 } : null;
+  };
+  var expr;
+  var factor = function(signed) {
+    ws();
+    if (!signed && (s[i] === '-' || s[i] === '+')) {
+      var neg = s[i++] === '-', f = factor(true);
+      return f && { v: neg ? -f.v : f.v, d: f.d };
+    }
+    if (s[i] !== '(') return quantity();
+    i++;
+    var e = expr();
+    ws();
+    if (!e || s[i] !== ')') return null;
+    i++;
+    return e;
+  };
+  var term = function() {
+    var a = factor();
+    for (;;) {
+      ws();
+      var op = s[i];
+      if (op !== '*' && op !== '/') return a;
+      i++;
+      var b = factor();
+      if (!a || !b) return null;
+      if (op === '*') { if (a.d + b.d > 1) return null; a = { v: a.v * b.v, d: a.d + b.d }; }
+      else { if (b.d || b.v === 0) return null; a = { v: a.v / b.v, d: a.d }; }
+    }
+  };
+  expr = function() {
+    var a = term();
+    for (;;) {
+      ws();
+      var op = s[i];
+      if (op !== '+' && op !== '-') return a;
+      i++;
+      var b = term();
+      if (!a || !b) return null;
+      if (a.d !== b.d) { if (a.d) b = { v: b.v * k, d: 1 }; else a = { v: a.v * k, d: 1 }; }
+      a = { v: op === '+' ? a.v + b.v : a.v - b.v, d: a.d };
+    }
+  };
+  var r = expr();
+  ws();
+  if (!r || i < s.length || !isFinite(r.v)) return null;
+  return parseFloat((r.d ? r.v / k : r.v).toFixed(isImperial ? 4 : 3));
+}
+function parseUnitQuantity(text, isImperial, kind) {
+  var t = String(text == null ? '' : text).trim().toLowerCase()
+    .replace(/[”″]/g, '"').replace(/''/g, '"');
+  var m = t.match(/^([+-])?\s*(\d+(?:\.\d*)?|\.\d+)(?:(?:\s+|-)(\d+)\/(\d+)|\/(\d+))?\s*([a-z"/]*)$/);
+  if (!m) return null;
+  var whole = parseFloat(m[2]);
+  var value;
+  if (m[3] != null) {
+    // Mixed number: 1-1/2 or 1 1/2. The whole part must be an integer.
+    if (/\./.test(m[2]) || +m[4] === 0) return null;
+    value = whole + (+m[3]) / (+m[4]);
+  } else if (m[5] != null) {
+    // Plain fraction: 1/4.
+    if (/\./.test(m[2]) || +m[5] === 0) return null;
+    value = whole / (+m[5]);
+  } else {
+    value = whole;
+  }
+  if (m[1] === '-') value = -value;
+
+  var MM_PER = unitMmPer(kind);
+  var unit = m[6];
+  if (!unit) return value;
+  if (!Object.prototype.hasOwnProperty.call(MM_PER, unit)) return null;
+  var mm = value * MM_PER[unit];
+  var out = isImperial ? mm / 25.4 : mm;
+  return parseFloat(out.toFixed(isImperial ? 4 : 3));
+}
+
+/** Rounds for showing: 4 decimals in inches (sub-thou), 3 in mm. */
+function roundDisplay(v, isImperial) {
+  return parseFloat(v.toFixed(isImperial ? 4 : 3));
+}
+
+/** mm to the active units (not rounded). */
+function mmToDisplay(mm, isImperial) {
+  return isImperial ? mm / MM_PER_INCH : mm;
+}
+
+/**
+ * The active units back to mm. In inches it gives the shortest mm number
+ * that shows as the same inches, so a value that started in mm comes back
+ * as it was (6 mm shows as 0.2362 in and returns as 6, not 5.99948), and
+ * a real inch value stays exact (0.25 in is 6.35).
+ */
+function displayToMm(val, isImperial) {
+  if (!isImperial) return val;
+  var mm = val * MM_PER_INCH, shown = roundDisplay(val, true);
+  for (var d = 0; d <= 4; d++) {
+    var r = parseFloat(mm.toFixed(d));
+    if (roundDisplay(r / MM_PER_INCH, true) === shown) return r;
+  }
+  return mm;
+}
+
+/** A mm value as field text in the active units: 6 -> "6" or "0.2362". */
+function formatMm(mm, isImperial) {
+  return String(roundDisplay(mmToDisplay(mm, isImperial), isImperial));
+}
+
+/**
+ * Typed text to mm (lengths) or mm/min (feeds), whatever unit was typed;
+ * a plain number is in the active units. null when unreadable.
+ */
+function textToMm(text, isImperial, kind) {
+  var v = parseUnitValue(text, isImperial, kind);
+  return v == null ? null : displayToMm(v, isImperial);
+}
+
+/**
+ * A default given in mm, snapped to a round inch size for an imperial
+ * machine: 0.005 under 1/16, then 1/16 under 1, 1/8 under 4, 1/2 above
+ * (so 3 mm shows as 0.125, not 0.1181).
+ */
+function roundInches(inch) {
+  var a = Math.abs(inch), step = a < 0.0625 ? 0.005 : a < 1 ? 1 / 16 : a < 4 ? 1 / 8 : 1 / 2;
+  return a ? Math.sign(inch) * Math.max(step, Math.round(a / step) * step) : 0;
+}
+
+/**
+ * The usual step of a field in the units shown: { step, fine }. A length
+ * steps by 1 mm or 1/16" (fine 0.1 mm or 0.005"), a feed by 100 mm/min or
+ * 5 in/min (fine 10 or 0.5), anything else by 1 (fine 0.1).
+ */
+function unitStep(kind, isImperial) {
+  if (kind === 'length') return isImperial ? { step: 0.0625, fine: 0.005 } : { step: 1, fine: 0.1 };
+  if (kind === 'feed') return isImperial ? { step: 5, fine: 0.5 } : { step: 100, fine: 10 };
+  return { step: 1, fine: 0.1 };
+}
+
+/**
+ * Makes every field under `root` that has a data-unit attribute
+ * ("length" or "feed") work like QuickCut's:
+ * - Leaving it (or Enter) rewrites what was typed as a plain number in the
+ *   active units ("6mm" -> 0.2362 on an inch machine) and fires `input`.
+ *   It listens for blur (not focusout, which fires after the field's own
+ *   blur) in the capture phase on root, so the plugin's own blur,
+ *   focusout and Enter handlers see the plain number.
+ * - Up / Down step the value like Chrome DevTools, in the field's units: by
+ *   its data-step, else unitStep's (1 mm or 1/16", 100 mm/min or 5 in/min),
+ *   Shift x10, Alt (Option) the fine step (0.1 mm or 0.005"), Ctrl
+ *   (Command) 0.001. A step never
+ *   goes under the field's min (data-min or min): it stops at a whole
+ *   minimum and doesn't move for an odd one. data-integer steps by 1 or
+ *   more. Each step fires `input`, then calls opts.onStep(el).
+ * Fields should be type="text" (a number input drops 1/4" before JS sees
+ * it). opts.imperial: a boolean, or a function read each time.
+ * Returns a function that removes the listeners.
+ */
+function wireUnitFields(root, opts) {
+  opts = opts || {};
+  function imperial() {
+    return typeof opts.imperial === 'function' ? !!opts.imperial() : !!opts.imperial;
+  }
+  function unitField(el) {
+    return el && el.getAttribute && el.tagName === 'INPUT' && el.getAttribute('data-unit') ? el : null;
+  }
+  function normalize(el) {
+    var v = parseUnitValue(el.value, imperial(), el.getAttribute('data-unit'));
+    if (v == null || String(v) === el.value.trim()) return;
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function onBlur(evt) {
+    var el = unitField(evt.target);
+    if (el) normalize(el);
+  }
+  function onKeyDown(evt) {
+    var el = unitField(evt.target);
+    if (!el || el.disabled || el.readOnly) return;
+    if (evt.key === 'Enter') { normalize(el); return; }
+    if (opts.arrows === false || (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown')) return;
+    if (el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('nc-step')) return; // wireSteppers steps it
+    var imp = imperial();
+    var current = parseUnitValue(el.value, imp, el.getAttribute('data-unit'));
+    if (current == null || !isFinite(current)) current = 0;
+    var u = unitStep(el.getAttribute('data-unit'), imp), own = parseFloat(el.getAttribute('data-step'));
+    var base = own > 0 ? own : u.step;
+    var step = evt.ctrlKey || evt.metaKey ? 0.001 : (evt.shiftKey ? base * 10 : (evt.altKey ? u.fine : base));
+    if (el.hasAttribute('data-integer')) step = Math.max(1, step);
+    var next = current + (evt.key === 'ArrowUp' ? step : -step);
+    var min = parseFloat(el.getAttribute('data-min') != null ? el.getAttribute('data-min') : el.getAttribute('min'));
+    if (isFinite(min) && next < min) {
+      if (!Number.isInteger(min)) { evt.preventDefault(); return; }
+      next = min;
+    }
+    next = parseFloat(next.toFixed(imp ? 4 : 3));
+    evt.preventDefault();
+    if (String(next) === el.value) return;
+    el.value = next;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (opts.onStep) opts.onStep(el);
+  }
+  root.addEventListener('blur', onBlur, true);
+  root.addEventListener('keydown', onKeyDown, true);
+  return function unwire() {
+    root.removeEventListener('blur', onBlur, true);
+    root.removeEventListener('keydown', onKeyDown, true);
+  };
+}
+
+// The stepper's look, as ncSender's probe dialog (ProbeStepper): the frame is
+// the field, the input inside it between the - and + buttons. The input is
+// width 0 and grows to fill the box: its own width (20 characters) would set
+// a grid column's minimum. A read-only field's buttons are hidden. ncSender's dialog
+// rules beat plugin classes, hence !important on the buttons. wireSteppers adds
+// it once to the page (opts.css false to style it yourself).
+var STEPPER_CSS = '.nc-step{display:flex;align-items:stretch;width:100%;height:36px;box-sizing:border-box;' +
+  'border:1px solid var(--color-border,#888);border-radius:var(--radius-small,4px);background:var(--color-surface,#fff);overflow:hidden}' +
+  '.nc-step:focus-within{border-color:var(--color-accent,#1abc9c)}' +
+  '.nc-step:has([aria-invalid="true"]){border-color:#d32f2f}' +
+  '.nc-step.is-disabled{opacity:.55}' +
+  '.nc-step.is-readonly .nc-step-btn{visibility:hidden}' +
+  '.nc-step>input{flex:1 1 0;min-width:0;width:0;height:100%;margin:0;border:0 !important;border-radius:0;' +
+  'background:transparent;padding:0 4px;text-align:center;box-shadow:none !important;outline:none}' +
+  '.nc-step-btn{flex:0 0 34px;border:0 !important;padding:0 !important;margin:0;border-radius:0 !important;min-width:0 !important;' +
+  'background:color-mix(in srgb,var(--color-text-secondary,#888) 20%,var(--color-surface,#fff)) !important;' +
+  'color:var(--color-text-primary,#222) !important;font-family:inherit;font-size:1.25rem !important;font-weight:700;line-height:1;' +
+  'cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}' +
+  '.nc-step-btn:active:not(:disabled){background:color-mix(in srgb,var(--color-accent,#1abc9c) 35%,var(--color-surface,#fff)) !important}' +
+  '.nc-step-btn:disabled{opacity:.4;cursor:default}';
+
+/**
+ * - value + buttons around number fields, for a touch screen (as ncSender's
+ * probe dialog). For every field matching opts.selector (default
+ * 'input[data-unit], input[data-step]') under root:
+ *   - the buttons take no keyboard focus (tabindex -1): Tab still goes from
+ *     field to field;
+ *   - a press steps to the next whole step (4.3 + 1 -> 5), holding repeats
+ *     faster; Up / Down step too (Shift x10);
+ *   - each step fires `input` on the field; the end of a press (a release,
+ *     an arrow key, a click with no pointer) that changed the value fires
+ *     `change`, then calls opts.onCommit(el);
+ *   - a touch that turns into a scroll (pointercancel before the first
+ *     repeat) puts the value back and fires no change;
+ *   - an empty field steps from 0 (clamped to min and max), except - on a
+ *     field with data-blank-ok (or stepOf's blankOk: true), which stays blank;
+ *   - the buttons are disabled with the field, when it's read-only (hidden
+ *     too, class is-readonly), and at its limits; they're named after the
+ *     field's label ("Increase Depth"): its <label>, aria-labelledby, else
+ *     aria-label.
+ * Step, min and max: opts.stepOf(el, imperial) -> { step, min, max, blankOk }
+ * in the units shown, else the field's data-step (or step), data-min (or
+ * min) and data-max (or max); with no step, unitStep's for its data-unit
+ * (1 mm or 1/16", 100 mm/min or 5 in/min, else 1). Typed units are read first (data-unit).
+ * Wire wireUnitFields too for typed units: it leaves the arrows to this.
+ * Returns { refresh, unwire }: refresh() after changing a field's value,
+ * disabled, read-only, label or limits from code (input and change events refresh by themselves).
+ */
+function wireSteppers(root, opts) {
+  opts = opts || {};
+  var doc = root.ownerDocument || document;
+  function imperial() {
+    return typeof opts.imperial === 'function' ? !!opts.imperial() : !!opts.imperial;
+  }
+  function attrNum(el, a, b) {
+    var t = el.getAttribute(a) != null ? el.getAttribute(a) : el.getAttribute(b);
+    var v = t == null || t === '' ? NaN : parseFloat(t);
+    return isFinite(v) ? v : null;
+  }
+  function spec(el) {
+    var imp = imperial(), s = (opts.stepOf && opts.stepOf(el, imp)) ||
+      { step: attrNum(el, 'data-step', 'step'), min: attrNum(el, 'data-min', 'min'), max: attrNum(el, 'data-max', 'max') };
+    return {
+      step: s.step > 0 ? s.step : unitStep(el.getAttribute('data-unit'), imp).step,
+      min: s.min == null ? -Infinity : s.min, max: s.max == null ? Infinity : s.max,
+      blankOk: !!s.blankOk || el.hasAttribute('data-blank-ok')
+    };
+  }
+  function valueOf(el) {
+    var t = el.value.trim();
+    if (!t) return null;
+    var v = el.getAttribute('data-unit') ? parseUnitValue(t, imperial(), el.getAttribute('data-unit')) : Number(t.replace(',', '.'));
+    return v == null || !isFinite(v) ? null : v;
+  }
+  function decimals(step) {
+    var s = String(step);
+    return s.indexOf('.') < 0 ? 0 : s.length - s.indexOf('.') - 1;
+  }
+  function fire(el, type) {
+    el.dispatchEvent(new Event(type, { bubbles: true }));
+  }
+  function bump(el, dir, times) {
+    if (el.disabled || el.readOnly) return false;
+    var s = spec(el), step = s.step * (times || 1), cur = valueOf(el);
+    if (cur == null && dir < 0 && s.blankOk) return false; // blank means something
+    if (cur == null) cur = 0; // an empty field steps from 0, not from its minimum
+    var next = (dir > 0 ? Math.floor(cur / step + 1e-6) + 1 : Math.ceil(cur / step - 1e-6) - 1) * step;
+    if (!isFinite(next)) return false;
+    next = Math.min(s.max, Math.max(s.min, next));
+    var text = String(Number(next.toFixed(decimals(s.step) + 2)));
+    if (text === el.value.trim()) return false;
+    el.value = text;
+    fire(el, 'input');
+    return true;
+  }
+  // Text of a node, leaving out the stepper box (a <label> may wrap it) and
+  // controls in it (a menu's every option, a button's text).
+  function textOf(n, skip) {
+    if (n === skip || /^(SELECT|BUTTON|TEXTAREA|INPUT)$/.test(n.tagName)) return '';
+    if (n.nodeType === 3) return n.nodeValue;
+    var t = '';
+    for (var c = n.firstChild; c; c = c.nextSibling) t += textOf(c, skip);
+    return t;
+  }
+  function nameOf(box) {
+    var el = box.input, t = '';
+    // A <label> wrapping the field labels the - button once the box is in
+    // it (its first labelable descendant): the label around is read too.
+    var lab = el.labels && el.labels.length ? el.labels[0] : box.el.closest && box.el.closest('label');
+    if (lab) t = textOf(lab, box.el);
+    var ids = !t.trim() && el.getAttribute('aria-labelledby');
+    if (ids) {
+      t = ids.split(/\s+/).map(function (id) {
+        var n = id && doc.getElementById(id);
+        return n ? textOf(n, box.el) : '';
+      }).join(' ');
+    }
+    if (!t.trim()) t = el.getAttribute('aria-label') || '';
+    return t.replace(/\s+/g, ' ').trim() || 'value';
+  }
+  function label(b, text) {
+    if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text);
+  }
+  function refresh(box) {
+    var el = box.input, s = spec(el), v = valueOf(el), off = el.disabled || el.readOnly, name = (opts.nameOf && opts.nameOf(el)) || nameOf(box);
+    box.minus.disabled = off || (v != null ? v <= s.min + 1e-9 : s.blankOk);
+    box.plus.disabled = off || (v != null && v >= s.max - 1e-9);
+    box.el.classList.toggle('is-disabled', !!el.disabled);
+    box.el.classList.toggle('is-readonly', !!el.readOnly);
+    label(box.minus, 'Decrease ' + name);
+    label(box.plus, 'Increase ' + name);
+  }
+  // held: the field being pressed; start: its text at the press; repeated:
+  // whether the hold has stepped again since.
+  var timer = null, held = null, start = null, repeated = false;
+  // The end of a press: change and onCommit, when the value moved.
+  function commit(el) {
+    fire(el, 'change');
+    if (opts.onCommit) opts.onCommit(el);
+  }
+  function release() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (held) { var el = held; held = null; if (el.value !== start) commit(el); }
+  }
+  // The browser cancels the press when the touch turns into a scroll: a scroll
+  // never steps, so the first step is taken back and no change fires.
+  function cancel() {
+    if (held && !repeated) {
+      var el = held;
+      if (timer) { clearTimeout(timer); timer = null; }
+      held = null;
+      if (el.value !== start) { el.value = start; fire(el, 'input'); }
+      return;
+    }
+    release();
+  }
+  function button(text, dir, el) {
+    var b = doc.createElement('button');
+    b.type = 'button'; b.className = 'nc-step-btn'; b.textContent = text; b.tabIndex = -1;
+    b.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || b.disabled) return;
+      e.preventDefault(); release(); held = el; start = el.value; repeated = false; bump(el, dir);
+      var delay = 400;
+      var again = function () {
+        repeated = true;
+        if (!bump(el, dir)) return release();
+        delay = Math.max(50, delay * 0.8); timer = setTimeout(again, delay);
+      };
+      timer = setTimeout(again, delay);
+    });
+    b.addEventListener('pointerup', release); b.addEventListener('pointerleave', release);
+    b.addEventListener('pointercancel', cancel);
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    // A click with no pointer press (a screen reader, a keyboard on the button): one step.
+    b.addEventListener('click', function (e) { if (e.detail === 0 && !b.disabled && bump(el, dir)) commit(el); });
+    return b;
+  }
+  function onKey(e) {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    if (bump(e.target, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 10 : 1)) commit(e.target);
+  }
+  if (opts.css !== false && doc.head && !doc.getElementById('nc-step-css')) {
+    var style = doc.createElement('style');
+    style.id = 'nc-step-css'; style.textContent = STEPPER_CSS;
+    doc.head.appendChild(style);
+  }
+  var boxes = [];
+  Array.prototype.forEach.call(root.querySelectorAll(opts.selector || 'input[data-unit], input[data-step]'), function (el) {
+    if (el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('nc-step')) return; // wired already
+    var box = { el: doc.createElement('div'), input: el, minus: button('−', -1, el), plus: button('+', 1, el) };
+    box.el.className = 'nc-step';
+    el.parentNode.insertBefore(box.el, el);
+    box.el.appendChild(box.minus); box.el.appendChild(el); box.el.appendChild(box.plus);
+    el.addEventListener('keydown', onKey);
+    boxes.push(box);
+  });
+  // Disabled and at-the-limit states follow the fields, however they change.
+  function sync() { boxes.forEach(refresh); }
+  // Typing in a field refreshes its own buttons only: refreshing every box
+  // reads every label, on each key (slow with a hundred fields on a Pi).
+  // A change, or input from anything else, refreshes them all.
+  function onInput(e) {
+    var t = e && e.target;
+    for (var i = 0; i < boxes.length; i++) if (boxes[i].input === t) { refresh(boxes[i]); return; }
+    sync();
+  }
+  root.addEventListener('input', onInput); root.addEventListener('change', sync);
+  sync();
+  return {
+    refresh: sync,
+    unwire: function () {
+      release();
+      root.removeEventListener('input', onInput); root.removeEventListener('change', sync);
+      boxes.forEach(function (box) {
+        box.input.removeEventListener('keydown', onKey);
+        box.el.parentNode.insertBefore(box.input, box.el);
+        box.el.parentNode.removeChild(box.el);
+      });
+      boxes = [];
+    }
+  };
+}
+
+return { MM_PER_INCH: MM_PER_INCH, parseUnitValue: parseUnitValue, unitValueProblem: unitValueProblem, unitMmPer: unitMmPer, parseUnitMath: parseUnitMath, parseUnitQuantity: parseUnitQuantity, roundDisplay: roundDisplay, mmToDisplay: mmToDisplay, displayToMm: displayToMm, formatMm: formatMm, textToMm: textToMm, roundInches: roundInches, unitStep: unitStep, wireUnitFields: wireUnitFields, STEPPER_CSS: STEPPER_CSS, wireSteppers: wireSteppers };
+})();
+if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
+</script>
 <script>
 (function () {
   var FALLBACK_PORT = __SERVER_PORT__;
@@ -348,7 +896,8 @@
     function readProgram(text, diameterOf, firstTool) {
       var lines = text.split(/\r?\n/), inches = false, seenUnits = 0, i;
       var fail = function (msg) { return { error: msg }; };
-      var wcs = {}, commentDia = {};
+      var wcs = {}, commentDia = {}, lastMove = -1;
+      for (i = 0; i < lines.length; i++) { var mv = splitLine(lines[i]).code; if (mv.charAt(0) !== '$' && /[XYZ]\s*[+-]?[\d.]/.test(mv)) lastMove = i; }
       for (i = 0; i < lines.length; i++) {
         var d = lines[i].match(/\bT(\d+)\s+D\s*=\s*([\d.]+)/i);
         if (d) commentDia[d[1]] = parseFloat(d[2]);
@@ -359,8 +908,9 @@
         words(c).forEach(function (w) {
           if (w.l === 'A' || w.l === 'B' || w.l === 'C') bad = 'This is a rotary program. AutoFit only works with flat parts.';
           if (w.l !== 'G') return;
-          if (w.v === 20) { inches = true; seenUnits |= 1; }
-          if (w.v === 21) seenUnits |= 2;
+          // Units put back after the last move (a laser program ends with the machine's own G20) say nothing about the cut.
+          if (w.v === 20 && i <= lastMove) { inches = true; seenUnits |= 1; }
+          if (w.v === 21 && i <= lastMove) seenUnits |= 2;
           if (w.v >= 54 && w.v < 60) wcs[w.v] = 1;
           if (w.v === 10 || w.v === 92 || w.v === 52 || (w.v >= 38 && w.v < 39)) bad = 'This program changes the work zero or probes, so it can\'t be copied safely.';
         });
@@ -453,7 +1003,7 @@
       paths.forEach(function (q) { for (k = 0; k < N; k++) q.g[k] -= cx * UX[k] + cy * UY[k]; });
       strokes.forEach(function (s) { all.push(s.map(function (p) { return { x: p.x * mm - cx, y: p.y * mm - cy }; })); });
       var nest = null, why = { r: '' };
-      try { nest = nestOf(strokes.map(function (s, n) { return { pts: all[n], r: s.seg && s.seg.r > 0 ? s.seg.r : 0 }; }), Math.hypot(2 * h[0], 2 * h[N / 4]), why); } catch (e) { nest = null; why.r = 'none'; }
+      try { nest = nestOf(strokes.map(function (s, n) { return { pts: all[n], r: s.seg && s.seg.r > 0 ? s.seg.r : 0 }; }), Math.hypot(2 * h[0], 2 * h[N / 4]), why, function () { var big = 0; strokes.forEach(function (s) { big = Math.max(big, s.seg && s.seg.r > 0 ? s.seg.r : 0); }); return big > 0 ? buildOutline(all.map(function (pts, n) { return { pts: pts, r: strokes[n].seg && strokes[n].seg.r > 0 ? strokes[n].seg.r : big }; }), big) : null; }); } catch (e) { nest = null; why.r = 'none'; }
       return {
         lines: lines, segs: segs, inches: inches, h: h, cx: cx, cy: cy, w: 2 * h[0], d: 2 * h[N / 4],
         paths: paths, canScale: canRotate, // arcs in another plane would not stay arcs
@@ -689,8 +1239,8 @@
      * outline, an outline that is convex anyway, or one with too many pieces to be worth it. list is
      * [{ pts, r }]: each stroke the program cuts, in mm, and the radius of the bit that cut it.
      */
-    function nestOf(list, diag, why) {
-      var tol = 0.02, loops = [], tails = [], total = 0, seenKey = {}, MAXP = 14;
+    function nestOf(list, diag, why, raster) {
+      var tol = 0.02, loops = [], tails = [], total = 0, seenKey = {};
       list.forEach(function (s) { total += s.pts.length; });
       if (total > 40000) { why.r = 'big'; return null; }
       list.forEach(function (s) {
@@ -714,7 +1264,16 @@
           tails.push({ pts: P.slice(Math.max(0, from - 1), Math.min(P.length, i + 1)), r: s.r });
         }
       });
-      if (!loops.length) { why.r = 'none'; return null; }
+      // A cut that is not a closed loop (tabs split it, say) has no outline of its own: take the shape the strokes enclose.
+      var viaShape = function () {
+        var polys = raster ? raster() : null, rr = 0;
+        list.forEach(function (s) { rr = Math.max(rr, s.r); });
+        if (!polys) return null;
+        var again = { r: '' }, res = piecesFrom(polys.map(function (P) { return { pts: P, r: rr, area: area2(P) / 2, box: boxOf(P) }; }), [], diag, again);
+        if (res) why.r = '';
+        return res;
+      };
+      if (!loops.length) { why.r = 'none'; return viaShape(); }
       loops.sort(function (a, b) { return b.area - a.area; });
       var kept = [];
       loops.forEach(function (L) {
@@ -722,6 +1281,62 @@
         if (!kept.some(function (K) { return covers(K, L); })) kept.push(L);
       });
       tails = tails.filter(function (t) { t.box = boxOf(t.pts); return !kept.some(function (K) { return covers(K, t); }); });
+      var res = piecesFrom(kept, tails, diag, why);
+      if (!res && (why.r === 'convex' || why.r === 'complex')) res = viaShape() || null;
+      return res;
+    }
+
+    /**
+     * Too many pieces to test against one another: join the two whose joint hull adds the least until few enough
+     * are left. A piece only ever grows, so a part is never packed closer than it is. Null when there are far too many.
+     */
+    function mergePieces(pieces, max) {
+      if (pieces.length > 120) return null;
+      var list = pieces.map(function (pc) { return { p: pc.p, r: pc.r, a: area2(pc.p) / 2 }; }), cost = {};
+      var join = function (x, y) {
+        var key = x.id + ',' + y.id;
+        if (cost[key] === undefined) { var H = hullPoly(x.p.concat(y.p)); cost[key] = { h: H, c: area2(H) / 2 - x.a - y.a }; }
+        return cost[key];
+      };
+      list.forEach(function (x, i) { x.id = i; });
+      var next = list.length;
+      while (list.length > max) {
+        var best = null, bi = -1, bj = -1, i, j;
+        for (i = 0; i < list.length; i++) for (j = i + 1; j < list.length; j++) {
+          if (list[i].r !== list[j].r) continue;
+          var c = join(list[i], list[j]);
+          if (!best || c.c < best.c) { best = c; bi = i; bj = j; }
+        }
+        if (!best) return null;
+        var m = { p: best.h, r: list[bi].r, a: area2(best.h) / 2, id: next++ };
+        list.splice(bj, 1); list.splice(bi, 1); list.push(m);
+      }
+      return list.map(function (x) { return { p: x.p, r: x.r }; });
+    }
+
+    /** The convex pieces of the kept loops and tails, or null (and why) when there is nothing to gain from nesting. */
+    /** How far into the hull of a part the outline reaches at most: the deepest of its hollows (pts: its points). */
+    function hollowDepth(hull, pts) {
+      var deep = 0;
+      pts.forEach(function (v) {
+        var d = Infinity;
+        hull.forEach(function (a, i) { var b = hull[(i + 1) % hull.length], ex = b.x - a.x, ey = b.y - a.y; d = Math.min(d, Math.abs(ex * (v.y - a.y) - ey * (v.x - a.x)) / (Math.hypot(ex, ey) || 1)); });
+        deep = Math.max(deep, d);
+      });
+      return deep;
+    }
+    /** The width of a convex polygon at its narrowest, across any direction. */
+    function narrowest(hull) {
+      var w = Infinity;
+      hull.forEach(function (a, i) {
+        var b = hull[(i + 1) % hull.length], ex = b.x - a.x, ey = b.y - a.y, l = Math.hypot(ex, ey) || 1, far = 0;
+        hull.forEach(function (v) { far = Math.max(far, Math.abs(ex * (v.y - a.y) - ey * (v.x - a.x)) / l); });
+        w = Math.min(w, far);
+      });
+      return w;
+    }
+    function piecesFrom(kept, tails, diag, why) {
+      var MAXP = 60;
       var eps = Math.max(0.03, diag * 0.0005), pieces, outer, tries;
       for (tries = 0; tries < 6; tries++, eps *= 2) {
         pieces = []; outer = [];
@@ -734,13 +1349,16 @@
         tails.forEach(function (t) { var H = hullPoly(t.pts); pieces.push({ p: H, r: t.r }); outer.push({ p: H, r: t.r }); });
         if (pieces.length <= MAXP) break;
       }
-      if (pieces.length > MAXP) { why.r = 'complex'; return null; }
-      if (pieces.length < 2) { why.r = 'convex'; return null; }
+      // Hollows nothing can be put in are not worth nesting by: under 3% of the outline, or under 10% and nowhere deeper
+      // than a tenth of the part's width (a round part with a bumpy edge). Judged before pieces are joined (below), as
+      // joined pieces fill some of the hollows.
       var all = [], sum = 0;
       pieces.forEach(function (pc) { sum += area2(pc.p) / 2; Array.prototype.push.apply(all, pc.p); });
-      var hull = hullPoly(all);
-      // Hollows of less than 3% of the outline (a round part with a bumpy edge) are too small to put anything in.
-      if (sum >= 0.97 * area2(hull) / 2) { why.r = 'convex'; return null; }
+      var hull = hullPoly(all), full = sum / (area2(hull) / 2);
+      if (full >= 0.97 || (full >= 0.9 && hollowDepth(hull, all) <= 0.1 * narrowest(hull))) { why.r = 'convex'; return null; }
+      if (pieces.length > MAXP) pieces = mergePieces(pieces, MAXP);
+      if (!pieces) { why.r = 'complex'; return null; }
+      if (pieces.length < 2) { why.r = 'convex'; return null; }
       return { pieces: pieces, outer: outer };
     }
 
@@ -827,6 +1445,137 @@
       return best >= margin - 1e-6;
     }
 
+    // ---------------------------------------------------------------- real outline
+
+    /**
+     * The polygon(s) of everything the cut covers, holes and inside
+     * cuts filled in. The strokes are drawn as fat lines on a grid, whatever cannot be
+     * reached from outside is part of the shape, and the edge of that is traced and
+     * simplified. The grid errs on the outside, so the outline is never smaller than the cut.
+     * strokes: [{ pts: [{x, y}], r }] in mm. Returns an array of polygons, or null.
+     */
+    function buildOutline(strokes, erode) {
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, r0 = 0, i, j, k;
+      strokes.forEach(function (s) { r0 = Math.max(r0, s.r); s.pts.forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }); });
+      if (!(x1 >= x0) || !(r0 > 0)) return null;
+      var c = Math.max(0.25, (Math.max(x1 - x0, y1 - y0) + 2 * r0) / 700), pad = Math.ceil(r0 / c) + 4;
+      var W = Math.ceil((x1 - x0) / c) + 2 * pad + 1, H = Math.ceil((y1 - y0) / c) + 2 * pad + 1, ox = x0 - pad * c, oy = y0 - pad * c;
+      var g = new Uint8Array(W * H), seen = {};
+      var stamp = function (x, y, r) {
+        var rr = (r + 2 * c) * (r + 2 * c), n = Math.ceil((r + 2 * c) / c), ci = Math.round((x - ox) / c), cj = Math.round((y - oy) / c), key = ci + ',' + cj;
+        if (seen[key] >= r) return;
+        seen[key] = r;
+        for (var v = Math.max(0, cj - n); v <= Math.min(H - 1, cj + n); v++) for (var u = Math.max(0, ci - n); u <= Math.min(W - 1, ci + n); u++) {
+          var dx = ox + u * c - x, dy = oy + v * c - y;
+          if (dx * dx + dy * dy <= rr) g[v * W + u] = 1;
+        }
+      };
+      strokes.forEach(function (s) {
+        for (i = 0; i < s.pts.length; i++) {
+          var a = s.pts[i], b = s.pts[Math.min(i + 1, s.pts.length - 1)], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (c * 0.5)));
+          for (j = 0; j <= n; j++) stamp(a.x + (b.x - a.x) * j / n, a.y + (b.y - a.y) * j / n, s.r);
+        }
+      });
+      // Everything the outside can reach stays 2; what is left over is the shape.
+      var q = new Int32Array(W * H), head = 0, tail = 0;
+      g[0] = 2; q[tail++] = 0;
+      while (head < tail) {
+        var at = q[head++], u = at % W, v = (at - u) / W;
+        [[u - 1, v], [u + 1, v], [u, v - 1], [u, v + 1]].forEach(function (m) {
+          if (m[0] < 0 || m[1] < 0 || m[0] >= W || m[1] >= H) return;
+          var t = m[1] * W + m[0];
+          if (g[t] === 0) { g[t] = 2; q[tail++] = t; }
+        });
+      }
+      // Draw it back in by the bit radius for the shape of the path itself: what a tab left open stays closed at the bit's width.
+      if (erode > 0) {
+        var rim = [], n = Math.ceil(erode / c);
+        for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
+          if (g[j * W + i] !== 2) continue;
+          if ((i > 0 && g[j * W + i - 1] !== 2) || (i < W - 1 && g[j * W + i + 1] !== 2) || (j > 0 && g[(j - 1) * W + i] !== 2) || (j < H - 1 && g[(j + 1) * W + i] !== 2)) rim.push([i, j]);
+        }
+        rim.forEach(function (m) {
+          for (var v = Math.max(0, m[1] - n); v <= Math.min(H - 1, m[1] + n); v++) for (var u = Math.max(0, m[0] - n); u <= Math.min(W - 1, m[0] + n); u++) {
+            if ((u - m[0]) * (u - m[0]) + (v - m[1]) * (v - m[1]) <= (erode / c) * (erode / c)) g[v * W + u] = 2;
+          }
+        });
+      }
+      var filled = function (u, v) { return u >= 0 && v >= 0 && u < W && v < H && g[v * W + u] !== 2; };
+      // Edges between the shape and the outside, the shape on their left.
+      var VW = W + 1, out = {}, edges = 0, add = function (a, b) { (out[a] = out[a] || []).push({ to: b, used: false }); edges++; };
+      for (j = 0; j < H; j++) for (i = 0; i < W; i++) {
+        if (!filled(i, j)) continue;
+        if (!filled(i, j - 1)) add(j * VW + i, j * VW + i + 1);
+        if (!filled(i + 1, j)) add(j * VW + i + 1, (j + 1) * VW + i + 1);
+        if (!filled(i, j + 1)) add((j + 1) * VW + i + 1, (j + 1) * VW + i);
+        if (!filled(i - 1, j)) add((j + 1) * VW + i, j * VW + i);
+      }
+      if (!edges) return null;
+      var loops = [];
+      Object.keys(out).forEach(function (key) {
+        out[key].forEach(function (e0) {
+          if (e0.used) return;
+          var ring = [], from = Number(key), e = e0;
+          for (;;) {
+            e.used = true; ring.push(from);
+            var to = e.to, dx = (to % VW) - (from % VW), dy = Math.floor(to / VW) - Math.floor(from / VW), next = null, low = Infinity;
+            (out[to] || []).forEach(function (f) {
+              if (f.used) return;
+              var ex = (f.to % VW) - (to % VW), ey = Math.floor(f.to / VW) - Math.floor(to / VW), turn = dx * ey - dy * ex;
+              if (turn < low) { low = turn; next = f; }
+            });
+            from = to; e = next;
+            if (!e) break;
+          }
+          loops.push(ring.map(function (id) { return { x: ox + (id % VW) * c, y: oy + Math.floor(id / VW) * c }; }));
+        });
+      });
+      var polys = [];
+      loops.forEach(function (ring) {
+        var area = 0;
+        ring.forEach(function (p, n) { var m = ring[(n + 1) % ring.length]; area += (p.x * m.y - m.x * p.y) / 2; });
+        if (area < 4 * c * c) return; // clockwise rings can't happen; specks are noise
+        var simple = simplify(ring, c);
+        if (simple.length >= 3) polys.push(simple);
+      });
+      return polys.length ? polys : null;
+    }
+
+    /** Douglas-Peucker: a closed ring, or an open line when `open` is set. */
+    function simplify(pts, tol, open) {
+      var n = pts.length, far = n - 1, i;
+      if (n < 3) return pts.slice();
+      if (open && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) < 1e-6) open = false; // a loop has no chord to measure from
+      if (!open) for (i = 1; i < n; i++) if (Math.hypot(pts[i].x - pts[0].x, pts[i].y - pts[0].y) > Math.hypot(pts[far].x - pts[0].x, pts[far].y - pts[0].y)) far = i;
+      var keep = {}, stack = open ? [[0, n - 1]] : [[0, far], [far, n]];
+      keep[0] = keep[far] = true;
+      while (stack.length) {
+        var s = stack.pop(), a = pts[s[0]], b = pts[s[1] % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9, m = -1, d, md = tol;
+        for (i = s[0] + 1; i < s[1]; i++) {
+          d = Math.abs((b.x - a.x) * (a.y - pts[i].y) - (a.x - pts[i].x) * (b.y - a.y)) / l;
+          if (d > md) { md = d; m = i; }
+        }
+        if (m >= 0) { keep[m] = true; stack.push([s[0], m], [m, s[1]]); }
+      }
+      return pts.filter(function (_, k) { return keep[k]; });
+    }
+
+    /** The toolpath for the preview: repeated passes drawn once, straight runs without their middle points. */
+    function thin(strokes) {
+      var seen = {}, lines = [], total = 0, tol = 0.05;
+      strokes.forEach(function (s) {
+        var a = s[0], b = s[s.length - 1], m = s[s.length >> 1], key = [a.x, a.y, b.x, b.y, m.x, m.y, s.length].map(function (v) { return Math.round(v * 20); }).join();
+        if (!seen[key]) { seen[key] = 1; lines.push(s); }
+      });
+      if (lines.length > 400) return [];
+      var out;
+      do {
+        out = lines.map(function (s) { return simplify(s, tol, true); });
+        total = out.reduce(function (n, s) { return n + s.length; }, 0); tol *= 1.6;
+      } while (total > 1500 && tol < 20);
+      return out;
+    }
+
     // ---------------------------------------------------------------- packing
 
     /**
@@ -839,6 +1588,18 @@
 
     function Shape(h, gap, edge, nests) {
       var types = typeof h[0] === 'number' ? [h] : h;
+      // The outline grid errs a little outside the cut, so a piece may poke past the part's hull. The hull is the quick test
+      // (clear of another part, clear of a bad area), so it is trusted only with this much to spare.
+      this.slack = 0;
+      if (nests) {
+        var cover = typeof h[0] === 'number' ? [nests] : nests, slack = 0;
+        types.forEach(function (o, t) {
+          var nn = cover[t] && cover[t].pieces && cover[t].pieces.length > 1 ? cover[t] : null;
+          if (!nn) return;
+          nn.pieces.forEach(function (pc) { pc.p.forEach(function (v) { for (var k = 0; k < N; k++) slack = Math.max(slack, v.x * UX[k] + v.y * UY[k] + pc.r - o[k]); }); });
+        });
+        this.slack = slack > 0 ? slack + 0.3 : 0;
+      }
       this.gap = gap;
       this.edge = edge === undefined ? 3 : edge;
       this.far = Math.max.apply(null, types.map(function (o) { return Math.max.apply(null, o); }));
@@ -865,7 +1626,7 @@
     }
     /** The pieces of a variant: its own, or its whole convex outline as one. */
     Shape.prototype.piecesOf = function (q) {
-      return this.pc[q] || this.hp[q] || (this.hp[q] = [makePiece(cleanLoop(outline(this.h[q])) || outline(this.h[q]), 0)]);
+      return (this.pc && this.pc[q]) || this.hp[q] || (this.hp[q] = [makePiece(cleanLoop(outline(this.h[q])) || outline(this.h[q]), 0)]);
     };
     /**
      * Where copy a lies, with b at the origin, when a piece of it just touches a piece of b with a corner:
@@ -891,7 +1652,7 @@
      * the pieces too, so a part that is within another one's convex outline but in a hollow of it is clear.
      */
     Shape.prototype.clear = function (a, b, dx, dy) {
-      if (this.apart(a, b, dx, dy)) return true;
+      if (this.apart(a, b, dx, dy, this.slack * 2)) return true;
       if (!this.pc || (!this.pc[a] && !this.pc[b])) return false;
       var A = this.piecesOf(a), B = this.piecesOf(b), g = this.gap, key = a * VK + b, ks = this.kc[key] || (this.kc[key] = []);
       for (var i = 0; i < A.length; i++) {
@@ -902,6 +1663,26 @@
           var at = i * B.length + j, k = ks[at] || (ks[at] = makeKeep(pa, pb));
           if (!keepApart(k, dx, dy, g + pa.r + pb.r)) return false;
         }
+      }
+      return true;
+    };
+    /**
+     * Is a point (dx, dy), from the middle of variant q, at least d from the part? With nested outlines this is measured
+     * to the part's pieces, so a bad area in a hollow of the part is clear of it. d counts the bit's width.
+     */
+    Shape.prototype.awayFrom = function (q, dx, dy, d) {
+      var A = this.piecesOf(q);
+      for (var i = 0; i < A.length; i++) {
+        var pc = A[i], V = pc.v;
+        if (Math.hypot(dx - pc.cx, dy - pc.cy) >= pc.rad + d) continue;
+        var inside = true, best = Infinity;
+        for (var j = 0; j < V.length; j++) {
+          var a = V[j], b = V[(j + 1) % V.length], ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey || 1e-12;
+          if (ex * (dy - a.y) - ey * (dx - a.x) < 0) inside = false;
+          var f = Math.max(0, Math.min(1, ((dx - a.x) * ex + (dy - a.y) * ey) / l2));
+          best = Math.min(best, Math.hypot(dx - a.x - f * ex, dy - a.y - f * ey));
+        }
+        if (inside || best - pc.r < d - 1e-6) return false;
       }
       return true;
     };
@@ -929,6 +1710,16 @@
       this.vmap[key] = at;
       return at;
     };
+    /** The same parts with every part turned a further deg degrees as its first position: for laying out at another base angle. */
+    Shape.prototype.rotated = function (deg) {
+      var types = this.nbase / 4, h = [], nests = [], t, v, any = false;
+      for (t = 0; t < types; t++) {
+        v = this.turned(4 * t, deg);
+        h.push(this.h[v]);
+        if (this.pc && this.pc[v]) { any = true; nests.push({ pieces: this.pc[v].map(function (pc) { return { p: pc.v, r: pc.r }; }), outer: [] }); } else nests.push(null);
+      }
+      return new Shape(h, this.gap, this.edge, any ? nests : undefined);
+    };
     /** The variant a placed part is in: its quarter turn q, and the turn it was given by hand (a, in degrees) on top of that. */
     Shape.prototype.vq = function (p) { return p.a ? this.turned(p.q, p.a) : p.q; };
     /** Forgets the turned variants when there are very many (after a long drag). Call it only between operations. */
@@ -953,12 +1744,12 @@
       return s;
     };
     /** Is a copy at distance (dx, dy) clear of another by the gap? */
-    Shape.prototype.apart = function (a, b, dx, dy) {
-      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim = s.min + this.gap - 1e-6;
+    Shape.prototype.apart = function (a, b, dx, dy, extra) {
+      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim = s.min + this.gap - 1e-6, more = extra || 0;
       if (d2 < lim * lim) return false;
-      lim = (s.max + this.gap) * 1.002;
+      lim = (s.max + this.gap + more) * 1.002;
       if (d2 >= lim * lim) return true;
-      for (var k = 0; k < N; k++) if (dx * UX[k] + dy * UY[k] - s.v[k] >= this.gap - 1e-6) return true;
+      for (var k = 0; k < N; k++) if (dx * UX[k] + dy * UY[k] - s.v[k] >= this.gap + more - 1e-6) return true;
       return false;
     };
     /** Smallest distance along c, with the other copy already o along m, that is clear. */
@@ -997,6 +1788,20 @@
       var pts = [], n = 96;
       for (var i = 0; i < n; i++) pts.push({ x: d / 2 * Math.cos(i * TAU / n), y: d / 2 * Math.sin(i * TAU / n) });
       return polygon(pts);
+    }
+
+    /**
+     * Keeps the material inside what the machine can reach: X and Y travel in mm (a missing one is no limit).
+     * Changes mat (kind rect, circle or free) in place and says whether it had to.
+     */
+    function limitStock(mat, X, Y) {
+      var mx = X > 0 ? X : Infinity, my = Y > 0 ? Y : Infinity, was = false, lim = function (v, m) { if (v > m + 1e-6) { was = true; return m; } return v; };
+      if (mat.kind === 'circle') mat.d = lim(mat.d, Math.min(mx, my));
+      else if (mat.kind === 'free' && mat.pts) {
+        var pts = mat.pts.map(function (q) { return { x: lim(q.x, mx), y: lim(q.y, my) }; });
+        if (was) mat.pts = tidy(pts);
+      } else { mat.x = lim(mat.x, mx); mat.y = lim(mat.y, my); }
+      return was;
     }
 
     function selfCrossing(pts) {
@@ -1144,7 +1949,8 @@
       if (!this.onMaterial(x, y, q)) return false;
       for (i = 0; i < this.bad.length; i++) {
         var b = this.bad[i], dx = b.x - x, dy = b.y - y, ok = false;
-        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR;
+        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] - this.s.slack >= b.r + CLEAR - 1e-6;
+        if (!ok && this.s.pc && this.s.pc[q]) ok = this.s.awayFrom(q, dx, dy, b.r + CLEAR);
         if (!ok) return false;
       }
       var gx = Math.floor(x / this.size), gy = Math.floor(y / this.size);
@@ -1349,6 +2155,25 @@
       };
       var round = function (c, r) { block(c.x, c.y, function (q) { return s.h[q].map(function (_, k) { return r + s.h[q][(k + N / 2) % N]; }); }); };
       b.bad.forEach(function (c) { round(c, c.r + CLEAR); });
+      // Nested outlines: also every spot where a piece of a new part just touches a bad area, which may lie in a hollow of the part.
+      if (s.pc) b.bad.forEach(function (c) {
+        var ring = [], R = (c.r + CLEAR) / Math.cos(Math.PI / 24), i;
+        for (i = 0; i < 24; i++) ring.push({ x: R * Math.cos(i * TAU / 24), y: R * Math.sin(i * TAU / 24) });
+        var knot = makePiece(ring, 0);
+        qs.forEach(function (q) {
+          if (!s.pc[q]) return;
+          var l = lim[q];
+          s.piecesOf(q).forEach(function (pc) {
+            var k = makeKeep(pc, knot), n = k.nx.length;
+            for (var e = 0; e < n; e++) {
+              var f = (e + 1) % n, det = k.nx[e] * k.ny[f] - k.ny[e] * k.nx[f];
+              if (Math.abs(det) < 1e-9) continue;
+              var r1 = k.s[e] + pc.r, r2 = k.s[f] + pc.r, x = c.x + (r1 * k.ny[f] - k.ny[e] * r2) / det, y = c.y + (k.nx[e] * r2 - r1 * k.nx[f]) / det;
+              if (x >= l.x0 - 1e-6 && x <= l.x1 + 1e-6 && y >= l.y0 - 1e-6 && y <= l.y1 + 1e-6) spots[q].push([x, y]);
+            }
+          });
+        });
+      });
       (b.R.reflex || []).forEach(function (c) { round(c, s.edge); });
       b.list.forEach(part);
       // share: the types that take turns, so that each has as many as the others. One that does not fit even once is left out.
@@ -1790,6 +2615,227 @@
       return won.list.filter(function (p) { return there.indexOf(p) < 0; });
     }
 
+    /**
+     * The smallest rectangle that holds the counted parts, found by trying sizes with arrange.
+     * o: { shape, jobs (every qty a number), bad, solve: 'x' | 'y' | 'both', X, Y (the side that stays), maxX, maxY (machine travel), time (ms) }.
+     * Returns { x, y, ok, partial, error }: ok when every part fits at that size; partial when time ran out.
+     * A layout that fits on a board also fits on the box its parts use, so every try that works moves the upper end of
+     * the search down to that box, and the search for the next depth starts from the width the one before it needed.
+     */
+    function fitStock(o) {
+      var jobs = o.jobs, shape = o.shape, until = Date.now() + (o.time || 4000), total = 0, partial = false, edge = shape.edge, tol = o.tol || 1;
+      for (var j = 0; j < jobs.length; j++) { if (!(jobs[j].qty < Infinity)) return { error: 'fill' }; total += jobs[j].qty; }
+      if (!total) return { error: 'none' };
+      var mx = o.maxX > 0 ? o.maxX : Infinity, my = o.maxY > 0 ? o.maxY : Infinity, seen = {};
+      // The least area the parts can use: their own (the hull's, when they are packed by hulls).
+      var area = 0;
+      jobs.forEach(function (b, t) {
+        var pcs = shape.pc && shape.pc[4 * t], a = 0;
+        if (pcs) pcs.forEach(function (pc) { a += Math.abs(area2(pc.v)) / 2; }); else a = Math.abs(area2(shape.outlineOf(4 * t))) / 2;
+        area += a * b.qty;
+      });
+      var probe = function (X, Y) {
+        var key = Math.round(X * 4) + ',' + Math.round(Y * 4);
+        if (key in seen) return seen[key];
+        var l = arrange({ shape: shape, X: X, Y: Y, bad: o.bad || [], keep: [], jobs: jobs, budget: 20 }), n = jobs.map(function () { return 0; }), ex = 0, ey = 0;
+        l.forEach(function (p) {
+          if (p.skip) return;
+          n[p.q >> 2]++;
+          var h = shape.h[shape.vq(p)];
+          ex = Math.max(ex, p.x + h[0] + edge); ey = Math.max(ey, p.y + h[N / 4] + edge);
+        });
+        return (seen[key] = jobs.every(function (b, t) { return n[t] >= b.qty; }) ? { x: Math.min(X, ex), y: Math.min(Y, ey) } : null);
+      };
+      // The least width (alongX) or depth that holds the parts when the other side is `fixed`, not below `from`.
+      var least = function (fixed, alongX, from, step) {
+        var cap = alongX ? mx : my, at = function (v) { return alongX ? probe(v, fixed) : probe(fixed, v); }, used = function (r) { return alongX ? r.x : r.y; };
+        var lo = Math.max(1, from || 0, area / fixed * 0.9 - 1), hi = Math.min(cap, Math.max(lo * 1.15, 2 * shape.far + 2 * edge)), r = at(hi);
+        while (!r) {
+          if (hi >= cap || Date.now() > until) return null;
+          lo = hi; hi = Math.min(cap, hi * 1.5); r = at(hi);
+        }
+        hi = used(r);
+        while (hi - lo > (step || tol)) {
+          if (Date.now() > until) { partial = true; break; }
+          var m = (lo + hi) / 2, q = at(m);
+          if (q) hi = used(q); else lo = m;
+        }
+        return hi;
+      };
+      if (o.solve === 'x') { var x = least(o.Y, true); return x === null ? { x: isFinite(mx) ? mx : o.X || 0, y: o.Y, ok: false } : { x: x, y: o.Y, ok: true, partial: partial }; }
+      if (o.solve === 'y') { var y = least(o.X, false); return y === null ? { x: o.X, y: isFinite(my) ? my : o.Y || 0, ok: false } : { x: o.X, y: y, ok: true, partial: partial }; }
+      // Both: from the deepest board down, a handful of depths. The least width only grows as the depth shrinks, so each
+      // search starts from the last; the best shape by area wins, and with the same area the longer along X.
+      var ymin = Infinity, q;
+      for (q = 0; q < shape.h.length; q++) ymin = Math.min(ymin, shape.h[q][N / 4] + shape.h[q][3 * N / 4] + 2 * edge);
+      var ymax = Math.min(my, Math.max(ymin * 3, (shape.far * 2 + 2 * edge) * Math.ceil(Math.sqrt(total)) * 1.5)), best = null, tries = 6, from = 0, coarse = 3;
+      for (var k = tries - 1; k >= 0; k--) {
+        if (Date.now() > until) { partial = true; break; }
+        var yy = ymin + (ymax - ymin) * k / (tries - 1);
+        if (best && yy * from >= best.x * best.y * 1.02) continue; // narrower than this can't be smaller
+        var xx = least(yy, true, from, coarse);
+        if (xx === null) continue;
+        from = Math.max(from, xx);
+        if (!best || xx * yy < best.x * best.y * 0.995 || (xx * yy <= best.x * best.y * 1.005 && xx > best.x)) best = { x: xx, y: yy };
+      }
+      if (!best) return { x: isFinite(mx) ? mx : o.X || 0, y: isFinite(my) ? my : o.Y || 0, ok: false }; // no travel known: the size it had
+      // The depths were tried coarsely; the one that won is searched again closely.
+      var fine = least(best.y, true, Math.max(from - 1, best.x - 2 * coarse));
+      return { x: fine === null ? best.x : Math.min(best.x, fine), y: best.y, ok: true, partial: partial };
+    }
+
+    /**
+     * A few base angles worth a try for a part: the ones that lay its longest straight sides along X or Y. Degrees,
+     * never a quarter turn, at most `max`.
+     */
+    function sideAngles(shape, type, max) {
+      var pcs = shape.pc && shape.pc[4 * type], pts = [];
+      if (pcs) pcs.forEach(function (pc) { Array.prototype.push.apply(pts, pc.v); }); else pts = shape.outlineOf(4 * type);
+      var H = hullPoly(pts), edges = [], out = [];
+      H.forEach(function (a, i) { var b = H[(i + 1) % H.length]; edges.push({ l: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI }); });
+      edges.sort(function (x, y) { return y.l - x.l; });
+      edges.forEach(function (e) {
+        var a = -e.a % 90; if (a > 45) a -= 90; if (a <= -45) a += 90;
+        if (Math.abs(a) < 1.5 || out.length >= max) return;
+        if (out.every(function (o) { return Math.abs(o - a) > 2; })) out.push(Math.round(a * 10) / 10);
+      });
+      return out;
+    }
+    /**
+     * arrange, tried again with the part turned to each of a few base angles (see sideAngles); the layout that holds the
+     * most parts wins, and with the same number the one that uses the least of the material. Only for one program and
+     * with no part kept in place. The parts come back as quarter turns q with the base angle as their turn a.
+     */
+    /** A layout made with the part turned a base angle: each part's turn is quarter turns and 0 to 90 degrees on top, as a hand turn is, so a saved layout reads back. */
+    function turnBy(list, deg) {
+      return list.map(function (p) {
+        var a = (p.a || 0) + deg, k = Math.floor(a / 90);
+        p.a = Math.round((a - 90 * k) * 1e6) / 1e6 || undefined;
+        p.q = (p.q & ~3) | (((p.q & 3) + k + 4) & 3);
+        return p;
+      });
+    }
+    function arrangeAngles(o, max) {
+      var jobs = o.jobs || [{ type: 0, qty: Infinity, canRotate: o.canRotate }], R = o.region || rect(o.X, o.Y), best = null;
+      var base = arrange(o), quick = Math.min(o.budget || 250, 100);
+      if (jobs.length !== 1 || !jobs[0].canRotate || (o.keep && o.keep.length) || o.shape.roundOf[0]) return base;
+      var used = function (list, sh) {
+        var ex = R.x0, ey = R.y0;
+        list.forEach(function (p) { ex = Math.max(ex, p.x + sh.h[sh.vq(p)][0]); ey = Math.max(ey, p.y + sh.h[sh.vq(p)][N / 4]); });
+        return Math.min((ex - R.x0) / (R.x1 - R.x0), (ey - R.y0) / (R.y1 - R.y0));
+      };
+      best = { list: base, n: base.length, u: used(base, o.shape) };
+      sideAngles(o.shape, 0, max || 3).forEach(function (deg) {
+        var sh = o.shape.rotated(deg), ox = Object.create(o);
+        ox.shape = sh; ox.budget = quick; ox.info = o.info ? {} : undefined; if (o.fine) ox.fine = o.fine.rotated(deg);
+        var list = arrange(ox), u = used(list, sh);
+        if (list.length > best.n || (list.length === best.n && u < best.u - 0.002)) {
+          best = { list: turnBy(list, deg), n: list.length, u: u, info: ox.info };
+        }
+      });
+      if (o.info && best.info) o.info.base = best.info.base;
+      return best.list;
+    }
+
+    /**
+     * The largest empty rectangle (mm2) the parts of a layout leave on the material: the biggest piece that could still be
+     * cut from, found on a coarse grid. Parts count by their real outline (their convex pieces, bit included), omitted
+     * parts are not there, and so is whatever lies off the material.
+     */
+    function emptyArea(shape, R, bad, list) {
+      var W = R.x1 - R.x0, H = R.y1 - R.y0, c = Math.max(4, Math.max(W, H) / 220), nx = Math.ceil(W / c), ny = Math.ceil(H / c), g = new Uint8Array(nx * ny), i, j;
+      if (R.pts) for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) if (!inside(R, R.x0 + (i + 0.5) * c, R.y0 + (j + 0.5) * c)) g[j * nx + i] = 1;
+      (list || []).forEach(function (p) {
+        if (p.skip) return;
+        shape.piecesOf(shape.vq(p)).forEach(function (pc) {
+          var V = pc.v, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          V.forEach(function (v) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); });
+          var ia = Math.max(0, Math.floor((p.x + x0 - pc.r - R.x0) / c)), ib = Math.min(nx - 1, Math.ceil((p.x + x1 + pc.r - R.x0) / c)), ja = Math.max(0, Math.floor((p.y + y0 - pc.r - R.y0) / c)), jb = Math.min(ny - 1, Math.ceil((p.y + y1 + pc.r - R.y0) / c));
+          for (j = ja; j <= jb; j++) for (i = ia; i <= ib; i++) {
+            var x = R.x0 + (i + 0.5) * c - p.x, y = R.y0 + (j + 0.5) * c - p.y, inn = true, best = Infinity;
+            for (var e = 0; e < V.length; e++) {
+              var a = V[e], b = V[(e + 1) % V.length], ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey || 1e-12;
+              if (ex * (y - a.y) - ey * (x - a.x) < 0) inn = false;
+              var f = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / l2));
+              best = Math.min(best, Math.hypot(x - a.x - f * ex, y - a.y - f * ey));
+            }
+            if (inn || best <= pc.r) g[j * nx + i] = 1;
+          }
+        });
+      });
+      (bad || []).forEach(function (b) {
+        for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) if (Math.hypot(R.x0 + (i + 0.5) * c - b.x, R.y0 + (j + 0.5) * c - b.y) <= b.r) g[j * nx + i] = 1;
+      });
+      // The largest rectangle of empty cells, row by row (a histogram of the empty run above each cell).
+      var h = new Int32Array(nx), best = 0;
+      for (j = 0; j < ny; j++) {
+        for (i = 0; i < nx; i++) h[i] = g[j * nx + i] ? 0 : h[i] + 1;
+        var st = [];
+        for (i = 0; i <= nx; i++) {
+          var cur = i < nx ? h[i] : 0;
+          while (st.length && h[st[st.length - 1]] >= cur) {
+            var top = st.pop(), left = st.length ? st[st.length - 1] + 1 : 0;
+            best = Math.max(best, h[top] * (i - left));
+          }
+          st.push(i);
+        }
+      }
+      return best * c * c;
+    }
+
+    /** One base angle tried: the layout with the part turned deg degrees, its turns as quarter turns and a. */
+    function layoutAtAngle(o, deg, budget) {
+      var sh = deg ? o.shape.rotated(deg) : o.shape, ox = Object.create(o);
+      ox.shape = sh; ox.budget = budget; ox.info = o.info ? {} : undefined;
+      if (deg && o.fine) ox.fine = o.fine.rotated(deg);
+      var list = arrange(ox);
+      return { deg: deg, list: deg ? turnBy(list, deg) : list, info: ox.info };
+    }
+
+    /**
+     * A search over base angles that can be taken a step at a time (a worker, or time left over): the part's straight
+     * sides first, then every 15 degrees, then closer round the best two, then closer still round the best. next()
+     * runs one angle and returns { deg, list, n, empty }, or null when there is nothing left to try. A layout is better
+     * with more parts, then with a larger empty rectangle left over. For one program, with rotation allowed.
+     */
+    function angleSearch(o) {
+      var R = o.region || rect(o.X, o.Y), todo = [0].concat(sideAngles(o.shape, 0, 3)), done = [], phase = 0, results = [], plain = null, best = null, since = 0, ended = false;
+      var norm = function (d) { d = ((d % 90) + 90) % 90; return Math.round((d > 45 ? d - 90 : d) * 100) / 100; };
+      var seen = function (d) { return done.concat(todo).some(function (x) { return Math.abs(x - d) < 0.4 || Math.abs(Math.abs(x - d) - 90) < 0.4; }); };
+      var better = function (a, b) { return a.n > b.n || (a.n === b.n && a.empty > b.empty * 1.001); };
+      // Clearly better than the layout as it is: another part, or 15% more room in one piece.
+      var strong = function (r) { return plain && (r.n > plain.n || (r.n === plain.n && plain.n >= 1 && r.empty >= plain.empty * 1.15)); };
+      var ranked = function () { return results.slice(1).sort(function (a, b) { return better(a, b) ? -1 : better(b, a) ? 1 : 0; }); };
+      var add = function (d) { d = norm(d); if (Math.abs(d) >= 0.5 && !seen(d)) todo.push(d); };
+      var around = function (n, steps) { ranked().slice(0, n).forEach(function (r) { steps.forEach(function (d) { add(r.deg + d); }); }); };
+      var grid = function () { [15, 30, 45, 60, 75].forEach(add); };
+      // What to try next. When the straight sides already beat the layout, close in on that angle first; else look over the whole range.
+      var plan = function () {
+        var promising = best && best !== plain && strong(best), steps = promising
+          ? [function () { around(1, [-5, 5, -2.5, 2.5]); }, function () { around(1, [-1.5, 1.5, -0.75, 0.75]); }, grid, function () { around(2, [-5, 5, -2.5, 2.5]); }, function () { around(1, [-1.5, 1.5, -0.75, 0.75]); }]
+          : [grid, function () { around(2, [-5, 5, -2.5, 2.5]); }, function () { around(1, [-1.5, 1.5, -0.75, 0.75]); }];
+        while (!todo.length && phase < steps.length) steps[phase++]();
+        phase = phase >= steps.length ? Infinity : phase;
+      };
+      var firstBatch = todo.length;
+      return {
+        next: function () {
+          if (ended) return null;
+          if (!todo.length && results.length >= firstBatch) plan();
+          if (!todo.length) return null;
+          var deg = todo.shift(), r = layoutAtAngle(o, deg, o.budget || 300);
+          done.push(deg);
+          var out = { deg: deg, list: r.list, info: r.info, n: r.list.length, empty: emptyArea(o.shape, R, o.bad, r.list) };
+          results.push(out);
+          if (!plain) { plain = out; best = out; } else if (better(out, best)) { best = out; since = 0; } else since++;
+          // Enough: something clearly better, and the last few angles did not beat it.
+          if (best !== plain && strong(best) && since >= 5) ended = true;
+          return out;
+        },
+        better: better
+      };
+    }
+
     /** Cutting order: always on to the nearest part, starting at X0 Y0. */
     function inOrder(list) {
       var left = list.slice(), out = [], x = 0, y = 0;
@@ -2107,7 +3153,7 @@
       sources.forEach(function (k, j) { at[k] = j; });
       out.push('(Layout: material ' + (m.kind === 'circle' ? 'circle ' + f7(m.d) : m.kind === 'free' && m.pts ? 'free' : 'rect ' + f7(m.x) + ' ' + f7(m.y)) + ')');
       if (m.kind === 'free' && m.pts) m.pts.forEach(function (p) { out.push('(Layout: corner ' + f7(p.x) + ' ' + f7(p.y) + ')'); });
-      out.push('(Layout: gap ' + f7(meta.gap) + ' edge ' + f7(meta.edge) + ' nest ' + (meta.nest ? 1 : 0) + ' laser ' + (laser ? 1 : 0) + ')');
+      out.push('(Layout: gap ' + f7(meta.gap) + ' edge ' + f7(meta.edge) + ' nest ' + (meta.nest ? 1 : 0) + ' laser ' + (laser ? 1 : 0) + (meta.rotate === false ? ' rotate 0' : '') + ')');
       sources.forEach(function (k, j) {
         var f = scales && scales[k] > 0 ? scales[k] : 1;
         out.push('(Layout: program ' + j + ' qty ' + ((meta.qty && meta.qty[k]) | 0) + ' fill ' + (meta.fill && meta.fill[k] ? 1 : 0) + (meta.fill && meta.fill[k] && meta.extra && meta.extra[k] ? ' fit ' + ((meta.fit && meta.fit[k]) | 0) + ' extra ' + (meta.extra[k] | 0) : '') + ' scale ' + parseFloat((f * 100).toFixed(2)) + ')');
@@ -2122,7 +3168,7 @@
      * Source lines. Null when the program has none, or it can't be used.
      */
     function readLayout(text) {
-      var lay = { mat: null, gap: 0, edge: 0, nest: false, laser: false, programs: [], bad: [], parts: [] }, corners = [], found = false, bad = false;
+      var lay = { mat: null, gap: 0, edge: 0, nest: false, laser: false, rotate: true, programs: [], bad: [], parts: [] }, corners = [], found = false, bad = false;
       var good = function () { for (var i = 0; i < arguments.length; i++) if (typeof arguments[i] !== 'number' || !isFinite(arguments[i])) return false; return true; };
       String(text).split(/\r?\n/).forEach(function (line) {
         var m = /^\(Layout: (.*)\)\s*$/.exec(line);
@@ -2137,7 +3183,7 @@
           else if (w[1] === 'free') lay.mat = { kind: 'free' };
           else bad = true;
         } else if (w[0] === 'corner' && good(n[0], n[1])) corners.push({ x: n[0], y: n[1] });
-        else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; }
+        else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; lay.rotate = kv.rotate !== 0; }
         else if (w[0] === 'program' && Number(w[1]) === lay.programs.length && good(kv.qty, kv.scale)) lay.programs.push((function () {
           var pr = { qty: Math.max(0, Math.round(kv.qty)), fill: kv.fill === 1, scale: kv.scale };
           // On Fill, more or fewer than the share: the share, and how many more (or fewer, below 0)
@@ -2251,7 +3297,7 @@
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, inside: inside, readProgram: readProgram, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, emptyArea: emptyArea, angleSearch: angleSearch, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -2274,7 +3320,7 @@
   // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
   var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
   // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
-  var appLaser = false, laserSaved = false, nested = false;
+  var appLaser = false, laserSaved = false, nested = false, rotating = true, sizing = { on: false, axis: 'both' }, sizeRun = 0;
   // Auto-arrange. On: a count, a size or the material that changes lays the parts out again. Off: the layout stays as it is, and moving, turning or
   // omitting a part changes only that part. undoTo is the layout before the last time everything was laid out afresh; restored, a layout that was opened as it was left.
   var auto = true, undoTo = null, restored = false;
@@ -2288,7 +3334,10 @@
   // ------------------------------------------------------------------ layout
 
   function corners() { return mat.kind === 'free' ? mat.pts : []; }
-  function region() { return mat.kind === 'circle' ? AF.circle(mat.d) : mat.kind === 'free' ? AF.polygon(mat.pts) : AF.rect(mat.x, mat.y); }
+  /** The material never goes past the machine's travel ($130, $131). */
+  function region() {
+    if (AF.limitStock(mat, ms.maxTravelX, ms.maxTravelY)) message = 'The material is limited to the machine\'s travel: ' + show(ms.maxTravelX) + ' × ' + show(ms.maxTravelY) + ' ' + unit;
+    return mat.kind === 'circle' ? AF.circle(mat.d) : mat.kind === 'free' ? AF.polygon(mat.pts) : AF.rect(mat.x, mat.y); }
   function onMat(p) { return p.x >= reg.x0 && p.x <= reg.x1 && p.y >= reg.y0 && p.y <= reg.y1 && (!reg.pts || AF.inside(reg, p.x, p.y)); }
   function matPath() {
     if (mat.kind === 'circle') { var r = mat.d / 2 * view.k; return 'M' + (px(0) - r) + ' ' + py(0) + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0Z'; }
@@ -2299,7 +3348,7 @@
   /** What to cut: each program, and how many (Infinity: as many as fit). */
   function jobs() {
     return items.map(function (it, t) {
-      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate };
+      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && rotating };
       if (it.fill) {
         // Auto-arrange off: the parts are all kept, so a part with extra ones asked for (or one that was just changed by the + or -) is a count like any other,
         // the share and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of the share.
@@ -2314,6 +3363,12 @@
   function fitOf(it, t) { return it.base !== undefined ? it.base : layoutCount(t); }
   /** How many of a part on Fill are asked for: its share and the extra ones. */
   function goalOf(it, t) { return Math.max(0, Math.min(AF.MAX_PARTS, fitOf(it, t) + (it.extra | 0))); }
+  /** A layout made outside arrange(): each part on Fill without extra ones is asked for as many as the one on Fill that got the most (see fillEvenly). */
+  function shareFromLayout() {
+    var most = 0;
+    items.forEach(function (it, t) { if (it.fill && !(it.extra | 0)) most = Math.max(most, layoutCount(t)); });
+    items.forEach(function (it) { it.hold = false; if (it.fill && !(it.extra | 0)) it.base = most; });
+  }
   function makeShape() { shape = items.length ? new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, nested ? items.map(function (it) { return it.fit.nest; }) : undefined) : null; fine = null; plain = null; }
   /** The shape the parts are laid out by with Nest off: their convex outlines. */
   function plainShape() {
@@ -2330,10 +3385,56 @@
     if (nested) return shape;
     return fine || (fine = new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, items.map(function (it) { return it.fit.nest; })));
   }
+  /**
+   * A part dropped where it clears the others by their real outlines but would overlap by their hulls: Nest is off,
+   * and the layout would never have put it there. True when switching Nest on is what makes that placing legal.
+   */
+  function nestWouldAllow(p) {
+    if (nested || !shape || p.skip || !board().free(p.x, p.y, vqOf(p), p)) return false;
+    return !new AF.Board(shape, reg, 0, bad, parts).free(p.x, p.y, shape.vq(p), p);
+  }
   /** The variant a part is in, for the shape its placing is judged by. */
   function vqOf(p) { return fineShape().vq(p); }
   /** How far a part is turned, in degrees anticlockwise: its quarter turns and the turn by hand on top. */
   function turnOf(p) { return 90 * (p.q & 3) + (p.a || 0); }
+  /**
+   * Where a part's number goes: the middle of the part, or, with Nest on, the point of its real outline farthest from the
+   * edge (the middle of an L is outside it). In the part's own mm, and the room round it, so the text fits.
+   */
+  /** The translation that takes the number (and the dots) of a part to its spot, turned as the part is. */
+  function numberAt(it, p) {
+    var a = labelSpot(it), th = turnOf(p) * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+    return 'translate(' + ((a.x * c - a.y * s) * view.k).toFixed(1) + ' ' + (-(a.x * s + a.y * c) * view.k).toFixed(1) + ')';
+  }
+  function labelSpot(it) {
+    if (!(nested && it.fit.nest)) return { x: 0, y: 0, r: Math.min(it.fit.w, it.fit.d) / 2 };
+    if (it.fit.spot && it.fit.spotOf === it.fit.nest) return it.fit.spot;
+    var polys = AF.nestOutline(it.fit.nest), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    polys.forEach(function (P) { P.forEach(function (v) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }); });
+    var inside = function (x, y) {
+      return polys.some(function (P) { var c = false; for (var i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].y > y) !== (P[j].y > y) && x < (P[j].x - P[i].x) * (y - P[i].y) / (P[j].y - P[i].y) + P[i].x) c = !c; return c; });
+    };
+    var edge = function (x, y) {
+      var d = Infinity;
+      polys.forEach(function (P) { P.forEach(function (a, i) {
+        var b = P[(i + 1) % P.length], ex = b.x - a.x, ey = b.y - a.y, f = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / ((ex * ex + ey * ey) || 1e-12)));
+        d = Math.min(d, Math.hypot(x - a.x - f * ex, y - a.y - f * ey));
+      }); });
+      return d;
+    };
+    var best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: 0 }, span = Math.max(x1 - x0, y1 - y0) / 2, cx = best.x, cy = best.y, round, i, j;
+    for (round = 0; round < 4; round++) {
+      for (i = -8; i <= 8; i++) for (j = -8; j <= 8; j++) {
+        var x = cx + span * i / 8, y = cy + span * j / 8;
+        if (!inside(x, y)) continue;
+        var d = edge(x, y);
+        if (d > best.r) best = { x: x, y: y, r: d };
+      }
+      cx = best.x; cy = best.y; span /= 4;
+    }
+    it.fit.spotOf = it.fit.nest;
+    return (it.fit.spot = best);
+  }
   /** The largest side of any part, at the size it is cut. */
   function biggest() { return items.length ? Math.max.apply(null, items.map(function (it) { return Math.max(it.fit.w, it.fit.d); })) : 0; }
   var SCALE_MIN = 10, SCALE_MAX = 400; // percent
@@ -2351,16 +3452,16 @@
   function itemOf(p) { return items[p.q >> 2]; }
   function letter(t) { return String.fromCharCode(65 + t % 26); }
 
-  function arrange() {
+  function arrange(angles) {
     spot = null;
     reg = region();
-    var info = {}, keep = parts.filter(function (p) { return p.fixed; }), js = jobs();
-    parts = shape ? AF.arrange({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info }) : [];
+    var info = {}, keep = parts.filter(function (p) { return p.fixed; }), js = jobs(), how = angles ? AF.arrangeAngles : AF.arrange;
+    parts = shape ? how({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info }) : [];
     // Nest tries to put parts in each other's hollows. Parts that are round, or nearly, with a bumpy edge have
     // hollows too small to use, and laying them out by their convex outlines (as with Nest off) may get more on the
     // material; that layout is just as valid with Nest on, so the one with more parts is used.
     if (shape && nested && shape.pc) {
-      var info2 = {}, alt = AF.arrange({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info2 });
+      var info2 = {}, alt = how({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info2 });
       if (alt.length > parts.length) { parts = alt; info = info2; }
     }
     // What Fill asks for is the round the parts on Fill share: as many as the one that got the most (the others may be
@@ -2389,7 +3490,41 @@
   function relayout() {
     sel = null; undoTo = null; opened = null; message = '';
     if (auto) unpin(); else trim();
-    arrange();
+    if (sizing.on && mat.kind === 'rect' && items.length) sizeStock(); else arrange();
+  }
+  /**
+   * Fit stock to parts: the smallest stock for the part counts. Runs when an option changes (counts, sizes, turning, Nest,
+   * Gap, Edge, the switch), never on opening, so a size that was typed stays as typed until then.
+   */
+  /** Fit stock to parts is on for a rectangle: it needs a count for every part, so no part is on Fill. */
+  function fitActive() { return sizing.on && mat.kind === 'rect'; }
+  /** Turns Fill off everywhere, keeping the count each part has now. True when it changed anything. */
+  function noFill() {
+    var any = false;
+    items.forEach(function (it, t) {
+      if (!it.fill) return;
+      var have = Math.min(AF.MAX_PARTS, parts.filter(function (p) { return p.q >> 2 === t; }).length);
+      it.fill = false; it.extra = 0; it.base = undefined; it.qty = Math.max(it.qty | 0, have); any = true; // the larger of what was asked for and what is there
+    });
+    return any;
+  }
+  function sizeStock() {
+    var run = ++sizeRun;
+    if (noFill()) partsRow();
+    say('Sizing the stock…');
+    setTimeout(function () {
+      if (!alive() || run !== sizeRun) return;
+      var r = AF.fitStock({ shape: shape, jobs: jobs(), bad: bad, solve: sizing.axis, X: mat.x, Y: mat.y, maxX: ms.maxTravelX, maxY: ms.maxTravelY });
+      if (run !== sizeRun) return;
+      if (r.error) { say(r.error === 'none' ? '' : 'Fit stock to parts needs a count for every part.'); arrange(); return; }
+      mat.x = Math.ceil(r.x * 10) / 10; mat.y = Math.ceil(r.y * 10) / 10;
+      parts = []; // sized for a fresh layout, so the parts are laid out afresh, kept ones or not
+      reg = region(); bad = bad.filter(onMat); save();
+      var n = items.reduce(function (t, it) { return t + it.qty; }, 0);
+      message = r.ok ? 'The stock needs ' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ' for ' + n + (n === 1 ? ' part' : ' parts') + (r.partial ? ' (the best found in the time)' : '') + '.'
+        : 'The parts do not fit the machine\'s travel (' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ').';
+      arrange();
+    }, 30);
   }
   function trim() {
     var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), drop = [];
@@ -2417,7 +3552,120 @@
     syncAuto(); draw();
   }
   /** On request: all the parts afresh. Auto-arrange, if it is off, stays off, so the new layout stays as it is. */
-  function arrangeAgain() { opened = null; mind(); unpin(); sel = null; arrange(); }
+  // ---------------------------------------------------------------- a better layout, found while nothing is touched
+
+  /**
+   * While the dialog is left alone, a worker tries more base angles than Arrange again does (the part's straight sides,
+   * then every 15 degrees, then closer round the best) and, when one gives clearly more parts or a clearly larger empty
+   * rectangle on the material, says so under the drawing: Apply, or Dismiss. It never changes the layout by itself, is
+   * dropped as soon as anything changes, and stops when the machine is busy or the dialog is hidden.
+   */
+  var sug = { worker: null, sig: '', idle: Date.now(), ran: '', best: null, now: null, found: null, off: false };
+  function coreSource() {
+    var all = [].map.call(document.scripts, function (t) { return t.textContent; }).join('\n'), a = all.indexOf('// ==== core ' + 'start'), b = all.indexOf('// ==== core ' + 'end');
+    return a >= 0 && b > a ? all.slice(a, b) : null;
+  }
+  function sugSignature() {
+    return JSON.stringify([mat, gap, edge, nested, rotating, laser, bad.map(function (b) { return [b.x, b.y, b.r]; }), items.map(function (it) { return [it.source.name, it.qty, it.fill, it.extra, it.scale]; }),
+      parts.map(function (p) { return [Math.round(p.x * 10), Math.round(p.y * 10), p.q, p.a || 0, p.skip ? 1 : 0, p.fixed ? 1 : 0]; })]);
+  }
+  /** Is there a layout worth looking for another of? One program, rotation allowed, laid out by AutoFit, nothing running. */
+  function sugWanted() {
+    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && rotating && items[0].prog.canRotate && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
+      !parts.some(function (p) { return p.fixed || p.skip; }) && !/running|tool|prob|homing|alarm|hold|jog/i.test(sender) && !drag;
+  }
+  function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } if (sug.url) { try { URL.revokeObjectURL(sug.url); } catch (e) {} sug.url = null; } }
+  function sugDrop() { sugStop(); sug.found = null; sug.best = null; sug.ran = ''; if (sug.hadFound) { sug.hadFound = false; bar(true); } }
+  function sugStart() {
+    var src = coreSource();
+    if (!src || typeof Worker === 'undefined' || typeof Blob === 'undefined') { sug.off = true; return; }
+    var w;
+    try {
+      var body = src + '\nvar run = 0, flag = {};\nonmessage = function (e) {\n var m = e.data;\n if (m.cmd === "stop") { flag.stop = true; return; }\n var id = ++run; flag = { stop: false };\n var my = flag;\n var sh = new AF.Shape(m.h, m.gap, m.edge, m.nests), R = m.region.kind === "circle" ? AF.circle(m.region.d) : m.region.kind === "free" ? AF.polygon(m.region.pts) : AF.rect(m.region.x, m.region.y);\n var s = AF.angleSearch({ shape: sh, region: R, bad: m.bad, keep: [], jobs: m.jobs, budget: 300 });\n (function step() {\n  if (my.stop) return;\n  var r = s.next();\n  if (!r) { postMessage({ done: true }); return; }\n  postMessage({ deg: r.deg, n: r.n, empty: r.empty, list: r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || 0 }; }) });\n  setTimeout(step, 0);\n })();\n};';
+      sug.url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+      w = new Worker(sug.url);
+    } catch (e) { sug.off = true; return; }
+    sug.worker = w; sug.ran = sug.sig; sug.best = null;
+    sug.now = { n: parts.filter(function (p) { return !p.skip; }).length, empty: AF.emptyArea(shape, reg, bad, parts) };
+    w.onerror = function () { sug.off = true; sugStop(); };
+    w.onmessage = function (e) {
+      if (!alive() || sug.sig !== sug.ran) return;
+      var r = e.data;
+      if (r.done) { sugStop(); return; }
+      var b = sug.best;
+      if (!b || r.n > b.n || (r.n === b.n && r.empty > b.empty * 1.001)) {
+        sug.best = r;
+        var more = r.n - sug.now.n, room = sug.now.empty ? r.empty / sug.now.empty : 1, area = reg.x1 - reg.x0 > 0 ? (reg.x1 - reg.x0) * (reg.y1 - reg.y0) : 1;
+        if (more > 0) sug.found = { r: r, text: 'A better layout holds ' + more + (more === 1 ? ' more part' : ' more parts') + ' (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
+        else if (r.n === sug.now.n && sug.now.n >= 1 && room >= 1.15 && r.empty - sug.now.empty >= 0.02 * area) sug.found = { r: r, text: 'A better layout leaves ' + Math.round((room - 1) * 100) + '% more room in one piece (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
+        else sug.found = null;
+        sug.hadFound = !!sug.found;
+        bar(true);
+      }
+    };
+    var spec = { h: items.map(function (it) { return it.fit.h; }), nests: nested ? items.map(function (it) { return it.fit.nest; }) : undefined, gap: gap, edge: edge, bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }),
+      region: mat.kind === 'circle' ? { kind: 'circle', d: mat.d } : { kind: 'rect', x: mat.x, y: mat.y }, jobs: jobs() };
+    w.postMessage(spec);
+  }
+  function applySuggestion() {
+    var f = sug.found; if (!f) return;
+    // Computed for the layout as it was: anything changed since (even in the last second) and it is not applied.
+    if (sugSignature() !== sug.ran) { sugDrop(); sug.sig = ''; bar(true); return; }
+    mind(); sel = null;
+    parts = AF.inOrder(f.r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: false, skip: false }; }));
+    shareFromLayout(); // the share is what the layout holds
+    if (!auto) lock();
+    sug.found = null; sug.hadFound = false; sug.ran = sug.sig = sugSignature();
+    draw();
+  }
+  function dismissSuggestion() { sug.found = null; sug.hadFound = false; bar(true); }
+  /** Once a second: a change starts the wait again, and after a few quiet seconds the search starts. */
+  var sugTimer = setInterval(function () {
+    if (!alive()) { clearInterval(sugTimer); sugStop(); return; }
+    if (!shape || !prog_ok()) return;
+    var sig = sugSignature();
+    if (sig !== sug.sig) { sug.sig = sig; sug.idle = Date.now(); sugDrop(); return; }
+    if (sug.worker && !sugWanted()) { sugDrop(); return; } // the machine got busy, the dialog was hidden, or something else made it moot
+    if (sug.ran === sig || sug.worker || !sugWanted()) return;
+    if (Date.now() - sug.idle >= 2000) sugStart();
+  }, 1000);
+  function prog_ok() { return items.length > 0 && !!reg; }
+  ['pointerdown', 'keydown', 'wheel', 'input'].forEach(function (ev) { root.addEventListener(ev, function () { sug.idle = Date.now(); }, true); });
+
+  /**
+   * A bad area was marked, moved, resized or removed (freed: it gave room back, so more parts might fit now). A layout
+   * that is clear of it stands as it is (a rotated pattern from Arrange again too): only the parts it touches are
+   * placed again, round the others, which stay where they are, and the parts on Fill take whatever room that frees.
+   * Where room was given back, or parts had to move, a fresh layout is tried too, and it replaces the layout only when
+   * it holds more parts (Undo arrange goes back).
+   */
+  function badChanged(freed) {
+    if (!shape || !parts.length) { arrange(); return; }
+    reg = region();
+    var live = function (l) { return l.filter(function (p) { return !p.skip; }).length; };
+    var probe = new AF.Board(fineShape(), reg, 0, bad), was = new Map(), keepers = [], hit = 0;
+    parts.forEach(function (p) { if (p.skip || probe.free(p.x, p.y, vqOf(p), p)) { keepers.push(p); was.set(p, p.fixed); } else hit++; });
+    if (!hit && !freed) { draw(); return; } // a bad area that touches nothing changes nothing
+    var undo = { parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), auto: auto }, prev = undoTo;
+    keepers.forEach(function (p) { p.fixed = true; });
+    arrange();
+    parts.forEach(function (p) { if (was.has(p) && auto) p.fixed = was.get(p); }); // held in place only while the rest were placed
+    var minimal = parts;
+    unpin(); arrange();
+    if (live(parts) > live(minimal)) { undoTo = undo; say('Laid out again: it holds ' + (live(parts) - live(minimal)) + (live(parts) - live(minimal) === 1 ? ' more part' : ' more parts') + '. Undo arrange goes back.'); return; }
+    parts = minimal; undoTo = prev;
+    shareFromLayout();
+    if (hit) message = hit + (hit === 1 ? ' part' : ' parts') + ' moved off the bad area.'; else if (message && /moved off|Laid out again/.test(message)) message = '';
+    draw();
+  }
+
+  /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
+  function arrangeAgain() {
+    opened = null; mind(); unpin(); sel = null;
+    if (!(rotating && items.length === 1 && items[0].prog.canRotate)) { arrange(); return; }
+    say('Trying a few angles…');
+    setTimeout(function () { if (!alive()) return; message = ''; arrange(true); }, 30);
+  }
   function syncAuto() { var el = $('auto'); if (el) el.setAttribute('aria-checked', auto); }
   function setAuto(on) {
     if (on === auto) return;
@@ -2434,7 +3682,7 @@
     if (m.kind === 'rect') { mat.kind = 'rect'; mat.x = m.x; mat.y = m.y; }
     else if (m.kind === 'circle') { mat.kind = 'circle'; mat.d = m.d; }
     else { mat.kind = 'free'; mat.pts = m.pts; }
-    gap = lay.gap; edge = lay.edge; nested = lay.nest; laser = lay.laser;
+    gap = lay.gap; edge = lay.edge; nested = lay.nest; laser = lay.laser; rotating = lay.rotate !== false;
     return true;
   }
   /** Every part is on the material, clear of the others and of the bad areas. */
@@ -2471,7 +3719,7 @@
   }
 
   function remember() {
-    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad, auto: auto, cfg: { mat: mat, gap: gap, edge: edge, nested: nested, laser: laser } };
+    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad, auto: auto, cfg: { mat: mat, gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating } };
   }
 
   // ----------------------------------------------------------------- drawing
@@ -2543,7 +3791,10 @@
     var d = function (pts) { return pts.map(function (p, n) { return (n ? 'L' : 'M') + (p.x * k).toFixed(1) + ' ' + (-p.y * k).toFixed(1); }).join(''); };
     items.forEach(function (it, t) {
       var f = it.scale, big = function (pts) { return d(f === 1 ? pts : pts.map(function (p) { return { x: p.x * f, y: p.y * f }; })); };
-      o += '<g id="af-one' + t + '"><path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + (nested && it.fit.nest ? AF.nestOutline(it.fit.nest).map(function (o) { return d(o) + 'Z'; }).join('') : d(AF.outline(it.fit.h)) + 'Z') + '"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + it.drawing.map(big).join('') + '"/></g>';
+      var outlineD = nested && it.fit.nest ? AF.nestOutline(it.fit.nest).map(function (o) { return d(o) + 'Z'; }).join('') : d(AF.outline(it.fit.h)) + 'Z';
+      // The gap: a dark band of half the Gap all round, so two parts at the Gap have their bands just touching.
+      var halo = gap > 0 ? '<path d="' + outlineD + '" style="fill:none;stroke:rgba(0,0,0,0.34);stroke-linejoin:round;pointer-events:none;opacity:var(--af-g,1);stroke-width:' + (gap * k).toFixed(1) + '"/>' : '';
+      o += '<g id="af-one' + t + '">' + halo + '<path style="fill:var(--af-f);stroke:var(--af-s);stroke-width:var(--af-w);stroke-dasharray:var(--af-d)" d="' + outlineD + '"/><path style="fill:none;stroke:var(--af-s);stroke-width:1;opacity:var(--af-i)" d="' + it.drawing.map(big).join('') + '"/></g>';
     });
     o += '</defs>';
     o += '<path class="af-mat" d="' + matPath() + '" fill="var(--af-wood)"/><g clip-path="url(#af-clip)">';
@@ -2568,7 +3819,7 @@
     // all of them (14 of 36). The numbers go from the lower right to the upper left, and a part that is
     // omitted keeps its number, so the numbers on the material stay the same whatever is left out.
     var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), n = 0, several = items.length > 1,
-      room = items.map(function (it) { return Math.min(it.fit.w, it.fit.d) * k; });
+      room = items.map(function (it) { return 2 * labelSpot(it).r * k; });
     var grouping = pickMode || picks.length > 1, onTop = '';
     parts.forEach(function (p, idx) {
       var t = p.q >> 2, txt = '', first = several ? letter(t) + '-' + N.nth[idx] : String(N.no[idx]), second = several ? N.no[idx] + ' of ' + N.total : 'of ' + N.total;
@@ -2577,8 +3828,8 @@
       else if (room[t] > 30) txt = '<text y="5" text-anchor="middle" font-size="14" font-weight="700">' + first + '</text>';
       else if (room[t] > 22) txt = '<text y="5" text-anchor="middle" font-size="13" font-weight="700">' + (several ? letter(t) : N.no[idx]) + '</text>';
       var one = '<g class="af-item af-k' + t % 8 + (p.skip ? ' af-off' : '') + (grouping ? (picks.indexOf(p) >= 0 ? ' af-pick' : '') : sel === p ? ' af-sel' : '') + (clash[idx] ? ' af-bad' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
-        '<use href="#af-one' + t + '" transform="rotate(' + -turnOf(p) + ')"/>' + txt +
-        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g>' + (!grouping && sel === p && canTurn(p) ? turnKnob(p) : '') + '</g>';
+        '<use href="#af-one' + t + '" transform="rotate(' + -turnOf(p) + ')"/>' + '<g transform="' + numberAt(items[t], p) + '">' + txt +
+        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g></g>' + (!grouping && sel === p && canTurn(p) ? turnKnob(p) : '') + '</g>';
       // The selected part is drawn last, over the others, so its handle is never hidden under a part next to it.
       if (sel === p) onTop = one; else o += one;
     });
@@ -2648,7 +3899,7 @@
       if (!l) {
         l = document.createElement('label'); l.className = 'af-dim';
         var f = document.createElement('input');
-        f.type = 'number'; f.step = 'any'; f.min = '1'; f.inputMode = 'decimal'; f.id = 'af-dim' + i;
+        f.type = 'text'; f.setAttribute('data-unit', 'length'); f.setAttribute('data-min', '1'); f.inputMode = 'decimal'; f.id = 'af-dim' + i;
         l.append(f, unit); box.appendChild(l);
         f.addEventListener('focus', function () { f.select(); });
         f.addEventListener('keydown', function (e) { if (e.key === 'Enter') f.blur(); });
@@ -2668,7 +3919,7 @@
   }
   function typed(i, f) {
     if (f.value === f.dataset.was) return;
-    var v = parseFloat(f.value) * U, d = sizes()[i], no = !(v >= 5 && v <= 10000) || !d ? 'That size can\'t be used' : d.set(v);
+    var v = NcUnitInput.textToMm(f.value, imperial), d = sizes()[i], no = !(v >= 5 && v <= 10000) || !d ? 'That size can\'t be used' : d.set(v);
     if (no) { f.value = f.dataset.was; say(no); return; }
     message = ''; changed();
   }
@@ -2708,7 +3959,7 @@
 
   // ------------------------------------------------------------ one part: omit it, or cut only it
 
-  function canTurn(p) { return !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
+  function canTurn(p) { return rotating && !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
   /** A quarter turn. A part that is then in the way is moved to the nearest free spot (by its real outline when it is turned by hand); with none, the turn is not made. */
   function rotatePart(p, quiet) {
     var from = { x: p.x, y: p.y, q: p.q };
@@ -2992,9 +4243,9 @@
       acts.push(pickMode ? ['Done', endPick] : ['Clear', function () { picks = []; sel = null; draw(); }]);
     } else if (bad.indexOf(sel) >= 0) {
       hint = 'Bad area, ' + show(sel.r * 2) + ' ' + unit;
-      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); arrange(); }],
-        ['Larger', function () { sel.r = Math.min(300, sel.r + (imperial ? 3.175 : 3)); arrange(); }],
-        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; arrange(); }]);
+      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); badChanged(true); }],
+        ['Larger', function () { sel.r = Math.min(300, sel.r + (imperial ? 3.175 : 3)); badChanged(); }],
+        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; badChanged(true); }]);
     } else if (corners().indexOf(sel) >= 0) {
       hint = 'Corner of the material';
       if (mat.pts.length > 4) acts.push(['Remove corner', function () {
@@ -3007,10 +4258,11 @@
         mat.pts = tries[0]; sel = null; changed();
       }]);
     } else if (parts.indexOf(sel) >= 0) {
-      hint = (items.length > 1 ? itemOf(sel).source.name + ': ' : '') + (sel.skip ? 'Omitted: not cut, but its place and number stay' : 'Drag to move this part, or its round handle to turn it. The dots, a right click or a long press open its menu');
-      if (clash[parts.indexOf(sel)]) hint = 'Overlaps something: move it or turn it' + (turnOf(sel) ? ' (turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0)' : '');
-      else if (sel.a) hint = 'Turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0. Drag the round handle to turn it further';
-      if (canTurn(sel)) acts.push(['Rotate', function () { rotatePart(sel); }]);
+      var turns = canTurn(sel);
+      hint = (items.length > 1 ? itemOf(sel).source.name + ': ' : '') + (sel.skip ? 'Omitted: not cut, but its place and number stay' : 'Drag to move this part' + (turns ? ', or its round handle to turn it' : '') + '. The dots, a right click or a long press open its menu');
+      if (clash[parts.indexOf(sel)]) hint = 'Overlaps something: move it' + (turns ? ' or turn it' : '') + (turnOf(sel) ? ' (turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0)' : '');
+      else if (sel.a) hint = 'Turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0' + (turns ? '. Drag the round handle to turn it further' : '');
+      if (turns) acts.push(['Rotate', function () { rotatePart(sel); }]);
       if (sel.a && !sel.skip) acts.push(['Straighten', function () { straighten(sel); }]);
       acts.push(['Duplicate', function () { duplicate(sel); }]);
       acts.push([sel.skip ? 'Put back' : 'Omit', function () { omit(sel, !sel.skip); draw(); }]);
@@ -3023,14 +4275,15 @@
       else if (nestNote()) hint = nestNote();
       else if (zoom.s > 1) hint = 'Zoomed in. Drag with the middle button (or a finger) to move around. Fit shows all the material.';
       else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it, or drag a box round parts to pick them.';
+      if (sug.found) { hint = sug.found.text; acts.unshift(['Apply', applySuggestion], ['Dismiss', dismissSuggestion]); }
       if (parts.length > 1) acts.push(['Select parts', startPick]);
-      if (items.length && (!auto || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
+      if (items.length && (!auto || rotating || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
       if (undoTo) acts.push(['Undo arrange', undoArrange]);
       if (opened) acts.push(['Undo open', undoOpen]);
       if (bad.length) acts.push(['Clear bad areas', function () { bad = []; relayout(); }]);
     }
     if (!moving && canUndoRemove()) acts.push(['Undo remove', undoRemove]);
-    if (message) hint = message;
+    if (message && !(sug.found && !selOpen())) hint = message;
     $('hint').textContent = hint;
     // The angle of the selected part, or of all the picked ones: what they are turned to, and where a new one is typed.
     var angBox = $('anglebox'), ang = $('angle'), angList = moving ? [] : angleParts();
@@ -3049,6 +4302,8 @@
     acts.forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; b.onclick = function () { message = ''; a[1](); }; box.appendChild(b); });
   }
   function say(text) { message = text; bar(); }
+  /** Something is selected, so the line under the drawing is about that and not a layout suggestion. */
+  function selOpen() { return !!sel || picks.length > 0 || pickMode; }
 
   // ----------------------------------------------------------------- machine
 
@@ -3126,7 +4381,7 @@
     if (read.error) return { error: read.error };
     var clash = AF.compatible(items.map(function (it) { return it.prog; }).concat(read));
     if (clash) return { error: clash };
-    return { item: { source: src, prog: read, drawing: thin(read.strokes), qty: 1, fill: false, extra: 0, base: undefined, scale: 1, fit: AF.scaled(read, 1, laser) } };
+    return { item: { source: src, prog: read, drawing: AF.thin(read.strokes), qty: 1, fill: false, extra: 0, base: undefined, scale: 1, fit: AF.scaled(read, 1, laser) } };
   }
 
   function headline() {
@@ -3260,6 +4515,8 @@
       var fill = pick('.af-switch');
       fill.title = 'Fill: this part takes its share of the room that is left, as evenly as it goes between the parts on Fill, and no room is left that one more would fit in. Each is asked for as many as the one that got the most; one that got one fewer, the room being used up, says so (7 of 8, no room): take one away from another with the - to give it the room. Turning it on or off shares the room out again between all the parts on Fill. The + and - then ask for more or fewer than that. Turned off, the count goes back to what it was before, unless it was changed with the + or - while on Fill.';
       fill.setAttribute('aria-checked', it.fill);
+      fill.disabled = fitActive();
+      if (fill.disabled) fill.title = 'Fit stock to parts needs a count for every part. Turn it off to use Fill.';
       fill.onclick = function () {
         // Parts on Fill share what is left, as evenly as it goes. The count is not touched while a part is on Fill,
         // so turned off again it is the number it was before, with Auto-arrange on or off. Only when the + or - (or
@@ -3609,17 +4866,17 @@
   /** The list, the material, the settings and the parts as they are now, to go back to. */
   function snapshot() {
     return { items: items, parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), mat: JSON.parse(JSON.stringify(mat)),
-      gap: gap, edge: edge, nested: nested, laser: laser, auto: auto, origin: origin };
+      gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating, auto: auto, origin: origin };
   }
   function putBack(s) {
-    items = s.items; bad = s.bad; mat = s.mat; gap = s.gap; edge = s.edge; nested = s.nested; laser = s.laser; auto = s.auto; origin = s.origin;
+    items = s.items; bad = s.bad; mat = s.mat; gap = s.gap; edge = s.edge; nested = s.nested; laser = s.laser; rotating = s.rotating !== false; auto = s.auto; origin = s.origin;
     refit(); syncControls(); makeShape(); headline(); partsRow();
     parts = s.parts; keepLayout();
   }
   /** The material and the switches show what they are now (after a layout was opened, or put back). */
   function syncControls() {
     kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
-    $('nest').setAttribute('aria-checked', nested); $('laser').setAttribute('aria-checked', laser); syncAuto();
+    $('nest').setAttribute('aria-checked', nested); $('laser').setAttribute('aria-checked', laser); $('rotate').setAttribute('aria-checked', rotating); syncAuto();
   }
   /**
    * The layout in a program AutoFit made, as when AutoFit is opened on it: its programs (found in File Manager by the
@@ -3711,20 +4968,16 @@
   }
 
   /** The toolpath, thinned so that a hundred copies still draw quickly. */
-  function thin(strokes) {
-    var total = strokes.reduce(function (n, s) { return n + s.length; }, 0), each = Math.max(1, Math.ceil(total / 500));
-    if (strokes.length > 400) return [];
-    return strokes.map(function (s) { return s.filter(function (_, i) { return i % each === 0 || i === s.length - 1; }); });
-  }
-
   function page() {
     root.innerHTML =
       '<div class="af-head"><div><h2>AutoFit</h2><p id="af-prog"></p></div><div class="af-sizes"><span>Material</span>' +
       '<span class="af-kinds" role="group" aria-label="Material shape">' + [['rect', 'Rectangle', 'M3 6h18v12H3z'], ['circle', 'Circle', 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0z'], ['free', 'Stepped shape', 'M4 4h8v8h8v8H4z']].map(function (k) {
         return '<button type="button" data-kind="' + k[0] + '" aria-label="' + k[1] + '" title="' + k[1] + '"><svg viewBox="0 0 24 24"><path d="' + k[2] + '"/></svg></button>';
       }).join('') + '</span>' +
-      '<span class="af-gap">Gap</span><label class="af-num af-short"><input id="af-gap" type="number" inputmode="decimal" step="any" min="0" aria-label="Gap between parts">' + unit + '</label>' +
-      '<span class="af-gap">Edge</span><label class="af-num af-short"><input id="af-edge" type="number" inputmode="decimal" step="any" min="0" aria-label="Margin along the edges of the material">' + unit + '</label>' +
+      '<button type="button" class="af-switch" id="af-fitp" role="switch" aria-label="Fit the stock to the parts" title="Sizes the stock for the part counts, the smallest that holds them (never past the machine\'s travel). Your own sizes stay as typed until you change an option.">Fit stock to parts<i></i></button>' +
+      '<span class="af-kinds af-axes" id="af-axes" role="group" aria-label="Which side to size">' + [['x', 'X'], ['y', 'Y'], ['both', 'Both']].map(function (k) { return '<button type="button" data-axis="' + k[0] + '" title="' + (k[0] === 'both' ? 'Size X and Y' : 'Size ' + k[1] + ', keep the other side as typed') + '">' + k[1] + '</button>'; }).join('') + '</span>' +
+      '<span class="af-gap">Gap</span><label class="af-ustep"><input id="af-gap" type="text" data-unit="length" data-min="0" inputmode="decimal" aria-label="Gap between parts">' + unit + '</label>' +
+      '<span class="af-gap">Edge</span><label class="af-ustep"><input id="af-edge" type="text" data-unit="length" data-min="0" inputmode="decimal" aria-label="Margin along the edges of the material">' + unit + '</label>' +
       '</div></div>' +
       '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
@@ -3736,7 +4989,7 @@
       '<div class="af-side"><div class="af-dro"><div><span>X</span><b id="af-px"></b></div><div><span>Y</span><b id="af-py"></b></div><div><span>Z</span><b id="af-pz"></b></div></div>' +
       '<nc-step-control></nc-step-control><nc-jog-control></nc-jog-control>' +
       '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
-      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" id="af-fopen" title="Open a layout saved with Save: its programs, material, settings and every part come back as they were.">Open…</button><button type="button" id="af-fsave" title="Save the layout in File Manager, under a name and in a folder you choose, to open again later with Open. It is the program Generate makes, ready to cut.">Save…</button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" id="af-go"></button></span></div>' +
+      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" id="af-fopen" title="Open a layout saved with Save: its programs, material, settings and every part come back as they were.">Open…</button><button type="button" id="af-fsave" title="Save the layout in File Manager, under a name and in a folder you choose, to open again later with Open. It is the program Generate makes, ready to cut.">Save…</button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" class="af-switch" id="af-rotate" role="switch" aria-label="Allow part rotation" title="Parts may be turned (quarter turns, and by hand) to fit more. Arrange again also tries a few other angles that lay the long straight sides of the part along X or Y. Off, every part is cut as the program has it.">Allow rotation<i></i></button><button type="button" id="af-go"></button></span></div>' +
       '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
       '<div class="af-pickhead"><h2 id="af-picktitle">Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
       '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
@@ -3749,6 +5002,9 @@
       '<div class="af-picknote"><span id="af-hereis"></span><span id="af-pickmsg" aria-live="polite"></span></div></div></div>';
     headline(); partsRow(); pickers();
     kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
+    // Lengths take any unit (1/4", 6mm, 1in+4mm) and the - + steppers; the size fields on the drawing take units and arrow keys.
+    NcUnitInput.wireUnitFields(root, { imperial: function () { return imperial; } });
+    NcUnitInput.wireSteppers(root, { selector: '#af-gap, #af-edge', imperial: function () { return imperial; } });
 
     var gapTimer;
     ['gap', 'edge'].forEach(function (id) {
@@ -3756,7 +5012,8 @@
         clearTimeout(gapTimer);
         gapTimer = setTimeout(function () {
           if (!alive()) return;
-          var g = parseFloat($('gap').value) * U, e = parseFloat($('edge').value) * U;
+          // A field still showing what it showed keeps its exact value (0.118 in is 2.997 mm, not the 3 it was).
+          var g = $('gap').value === show(gap) ? gap : NcUnitInput.textToMm($('gap').value, imperial), e = $('edge').value === show(edge) ? edge : NcUnitInput.textToMm($('edge').value, imperial);
           if (!(g >= 0 && g <= 500 && e >= 0 && e <= 500)) return;
           gap = g; edge = e; makeShape(); save(); relayout();
         }, 250);
@@ -3771,7 +5028,7 @@
           var X = mat.x, Y = mat.y, cx = Math.round(X * 0.6), cy = Math.round(Y * 0.6);
           mat.pts = [{ x: 0, y: 0 }, { x: X, y: 0 }, { x: X, y: cy }, { x: cx, y: cy }, { x: cx, y: Y }, { x: 0, y: Y }];
         }
-        message = ''; sel = null; kinds(); changed();
+        message = ''; sel = null; kinds(); if (fitActive()) noFill(); partsRow(); changed();
       };
     });
     $('move').onclick = function () { var p = spot; spot = null; if (p) travel(p); bar(); };
@@ -3779,7 +5036,7 @@
       // The tapped spot; after moving there to check it, wherever the spindle is now.
       var s = spot || spindle();
       if (!onMat(s)) return;
-      message = ''; sel = { x: s.x, y: s.y, r: imperial ? 12.7 : 12 }; bad.push(sel); arrange();
+      message = ''; sel = { x: s.x, y: s.y, r: imperial ? 12.7 : 12 }; bad.push(sel); badChanged();
     };
     // A tap on a control at the bottom counts when the finger goes down and up on it, with or without the click
     // that should follow (a keyboard still gets its click).
@@ -3811,8 +5068,12 @@
     $('laser').setAttribute('aria-checked', laser);
     $('laser').title = appLaser ? "ncSender's Laser Mode is on, so AutoFit starts in laser mode: the parts are placed with their outlines touching, so only Gap is left between them. Switch it off here to allow for the bit's width again, for this time only." : $('laser').title;
     $('nest').setAttribute('aria-checked', nested);
+    $('rotate').setAttribute('aria-checked', rotating);
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
+    tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) { noFill(); partsRow(); relayout(); } else { sizeRun++; message = ''; partsRow(); bar(); } });
+    root.querySelectorAll('[data-axis]').forEach(function (b) { b.onclick = function () { sizing.axis = b.dataset.axis; kinds(); save(); relayout(); }; });
+    tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });
     tap($('laser'), function () { laser = !laser; if (!appLaser) laserSaved = laser; $('laser').setAttribute('aria-checked', laser); refit(); makeShape(); headline(); partsRow(); relayout(); save(); });
     pointers();
@@ -3825,12 +5086,16 @@
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, recentLayouts: recent, saveFolder: saveDir })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, rotate: rotating, fitStock: sizing.on, fitAxis: sizing.axis, recentLayouts: recent, saveFolder: saveDir })
     }).catch(function () {});
   }
 
   function kinds() {
     root.querySelectorAll('[data-kind]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.kind === mat.kind); });
+    // Sizing the stock is for a rectangle: a circle or a stepped shape has no one side to size.
+    var rect = mat.kind === 'rect';
+    $('fitp').hidden = !rect; $('axes').hidden = !rect || !sizing.on; $('fitp').setAttribute('aria-checked', sizing.on);
+    root.querySelectorAll('[data-axis]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.axis === sizing.axis); });
   }
 
   /** Parts placed by hand belong to the board they were placed on. Removed ones stay removed only there too. */
@@ -4046,6 +5311,12 @@
       if (o === target) { drawSpindle(); return; }
       o.x = Math.min(reg.x1, Math.max(reg.x0, o.x)); o.y = Math.min(reg.y1, Math.max(reg.y0, o.y));
       drag.g.setAttribute('transform', partAt(o));
+      // A part being moved is 90% see-through and above the others, so what is under it can be seen.
+      if (drag.part && !drag.g.classList.contains('af-drag')) {
+        drag.g.classList.add('af-drag');
+        var top = drag.g.parentNode.querySelector('#af-aim');
+        drag.g.parentNode.insertBefore(drag.g, top);
+      }
       if (drag.part) drag.g.classList.toggle('af-bad', !drag.b.free(o.x, o.y, vqOf(o), o));
     });
     var end = function (e, cancelled) {
@@ -4113,8 +5384,10 @@
       if (cancelled) { d.o.x = d.from.x; d.o.y = d.from.y; }
       if (d.more && !d.moved && !cancelled) { spot = null; draw(); openMenu(d.o, d.more.x, d.more.y); return; }
       if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
-      if (!d.part) { arrange(); return; }
-      d.o.fixed = true; undoTo = null; settle(d.o, d.from); parts = AF.inOrder(parts); draw();
+      if (!d.part) { badChanged(true); return; }
+      d.o.fixed = true; undoTo = null; settle(d.o, d.from); parts = AF.inOrder(parts);
+      if (nestWouldAllow(d.o)) { nested = true; $('nest').setAttribute('aria-checked', true); makeShape(); headline(); partsRow(); save(); message = 'Nest is on: that part sits in the hollow of another.'; }
+      draw();
     };
     // The wheel zooms in on the point under the pointer.
     svg.addEventListener('wheel', function (e) {
@@ -4174,7 +5447,7 @@
     var used = items.filter(function (it, t) { return placed(t) > 0; }), lead = (used[0] || items[0]).source;
     var name = lead.name.replace(/\.[^.]+$/, '') + (used.length > 1 ? '_plus' + (used.length - 1) : '') + '_autofit_' + n + '.nc';
     var code = AF.generate(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.source.file || it.source.name; }), safeZ, byTool, items.map(function (it) { return it.scale; }), laser,
-      { mat: mat, gap: gap, edge: edge, nest: nested, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
+      { mat: mat, gap: gap, edge: edge, nest: nested, rotate: rotating, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
         extra: items.map(function (it) { return it.fill ? it.extra | 0 : 0; }), fit: items.map(function (it, t) { return it.fill && it.extra ? fitOf(it, t) : 0; }) });
     return { name: name, code: code, lead: lead };
   }
@@ -4301,7 +5574,9 @@
     if (savedConfig && typeof savedConfig.saveFolder === 'string') saveDir = savedConfig.saveFolder;
     // The laser switch starts on when ncSender's own Laser Mode is on; otherwise it is as it was left here.
     appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser || laserSaved;
-    nested = !!(savedConfig && savedConfig.nest);
+    nested = !(savedConfig && savedConfig.nest === false); // on unless it was switched off
+    rotating = !(savedConfig && savedConfig.rotate === false);
+    sizing = { on: !!(savedConfig && savedConfig.fitStock), axis: savedConfig && /^(x|y|both)$/.test(savedConfig.fitAxis) ? savedConfig.fitAxis : 'both' };
     toolList = tools;
     var job = all[0].jobLoaded;
     // Nothing loaded, or a program that cannot be used: AutoFit still opens, empty, with a way to add the parts to cut.
@@ -4317,7 +5592,7 @@
       var resume = function () {
         var c = last.cfg;
         items = last.items; origin = last.source; parts = last.parts; bad = last.bad;
-        if (c) { mat = c.mat; gap = c.gap; edge = c.edge; nested = c.nested; laser = c.laser; }
+        if (c) { mat = c.mat; gap = c.gap; edge = c.edge; nested = c.nested; laser = c.laser; rotating = c.rotating !== false; }
         auto = last.auto !== false; restored = true; refit();
       };
       // With nothing loaded, the parts are as they were left.
@@ -4331,7 +5606,10 @@
       if (!alive()) return;
       makeShape();
       page();
-      if (restored) keepLayout(); else arrange();
+      if (restored) keepLayout();
+      // Fit stock to parts was left on: a program that is new here gets a stock for its count (one, unless its header says more).
+      else if (fitActive() && items.length) { reg = region(); noFill(); partsRow(); sizeStock(); }
+      else arrange();
     });
   }).catch(function (e) {
     if (!alive()) return;
