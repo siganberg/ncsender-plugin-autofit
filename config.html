@@ -134,6 +134,13 @@
   @media (prefers-reduced-motion: reduce) { #af-root .af-bar.af-alert, #af-root #af-go.af-alert { animation-duration: 1.5s; animation-iteration-count: 1; } }
   #af-root .af-bar p { flex: 1 1 160px; color: var(--color-text-secondary); font-size: 14px; }
   #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+  /* A layout suggestion waits: Apply breathes like the TLS button in ncSender, a solid off-red fill with a dark overlay fading
+     in and out above it (opacity only, so the compositor does it and nothing behind shows through). */
+  #af-root .af-acts .af-glow { position: relative; overflow: hidden; background: #d9534f; border-color: #d9534f; color: #fff; }
+  #af-root .af-acts .af-glow span { position: relative; z-index: 1; }
+  #af-root .af-acts .af-glow::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: rgba(20, 20, 30, 0.55); animation: af-breathe 1.4s ease-in-out infinite; will-change: opacity; }
+  @keyframes af-breathe { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #af-root .af-acts .af-glow::after { animation: none; opacity: 0.25; } }
   /* The angle of the selected part, to read while it is turned and to type a new one. */
   #af-root .af-angle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--color-text-secondary); }
   #af-root .af-angle[hidden] { display: none; }
@@ -4477,7 +4484,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     barKey = key;
     var box = $('acts');
     box.textContent = '';
-    acts.forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; b.onclick = function () { message = ''; a[1](); }; box.appendChild(b); });
+    acts.forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; if (a[1] === applySuggestion) { b.className = 'af-glow'; b.textContent = ''; var lb = document.createElement('span'); lb.textContent = a[0]; b.appendChild(lb); } b.onclick = function () { message = ''; a[1](); }; box.appendChild(b); });
   }
   function say(text) { message = text; bar(); }
   /** Something is selected, so the line under the drawing is about that and not a layout suggestion. */
