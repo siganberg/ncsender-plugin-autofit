@@ -125,6 +125,13 @@
   #af-root .af-prog i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--color-accent, #2f7de1); animation: af-run 1.1s ease-in-out infinite; will-change: transform; }
   @keyframes af-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
   @media (prefers-reduced-motion: reduce) { #af-root .af-prog i { animation-duration: 3s; } }
+  #af-root .af-bar p.af-redhint { color: #e5484d; font-weight: 700; }
+  #af-root .af-bar.af-alert { animation: af-alert 0.5s ease-in-out 3; }
+  #af-root #af-go.af-alert { animation: af-alertbtn 0.5s ease-in-out 3; }
+  #af-root #af-go.af-armed { background: #c9363b; border-color: #c9363b; color: #fff; }
+  @keyframes af-alert { 0%, 100% { background: transparent; } 50% { background: color-mix(in srgb, #e5484d 38%, transparent); } }
+  @keyframes af-alertbtn { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  @media (prefers-reduced-motion: reduce) { #af-root .af-bar.af-alert, #af-root #af-go.af-alert { animation-duration: 1.5s; animation-iteration-count: 1; } }
   #af-root .af-bar p { flex: 1 1 160px; color: var(--color-text-secondary); font-size: 14px; }
   #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
   /* The angle of the selected part, to read while it is turned and to type a new one. */
@@ -1253,11 +1260,13 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         }
         return null;
       };
+      // Passes over all pairs until a pass joins nothing. (Starting again from the first pair after every join made a
+      // part with thousands of triangles take seconds; the pieces left are as convex, only the order of joining differs.)
       while (joined) {
         joined = false;
-        for (var x = 0; x < polys.length && !joined; x++) for (var y = x + 1; y < polys.length && !joined; y++) {
+        for (var x = 0; x < polys.length; x++) for (var y = x + 1; y < polys.length; y++) {
           var w = join(polys[x], polys[y]);
-          if (w) { polys[x] = w; polys.splice(y, 1); joined = true; }
+          if (w) { polys[x] = w; polys.splice(y, 1); y--; joined = true; }
         }
       }
       var pieces = polys.map(function (pl) { return cleanLoop(pl.map(function (j) { return P[j]; })); });
@@ -3377,8 +3386,17 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (!fit.nest) return 1;
       return solidity(new Shape([fit.h], 0, 0, [fit.nest]), 0);
     }
+    /**
+     * A quarter turn leaves its hull as it was (a disc, a square, an ornament with a four-fold or round outline), to within tol of
+     * its size: turning it by quarter turns finds no new layout, so the layout need not try them.
+     */
+    function quarterSymmetric(fit, tol) {
+      var H = fit.h, n = H.length, q = n / 4, d = 0, mx = 0, k;
+      for (k = 0; k < n; k++) { d = Math.max(d, Math.abs(H[k] - H[(k + q) % n])); mx = Math.max(mx, H[k]); }
+      return d <= (tol === undefined ? 0.02 : tol) * mx;
+    }
     function hullArea(shape, t) { return Math.abs(area2(shape.outlineOf(4 * t))) / 2; }
-    return { solidity: solidity, solidOf: solidOf, hullArea: hullArea, homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, emptyArea: emptyArea, angleSearch: angleSearch, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { solidity: solidity, solidOf: solidOf, quarterSymmetric: quarterSymmetric, hullArea: hullArea, homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, emptyArea: emptyArea, angleSearch: angleSearch, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -3427,9 +3445,14 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
 
   /** What to cut: each program, and how many (Infinity: as many as fit). */
+  /** A part that a quarter turn does not change (a disc): the layout does not try turning it. It can still be turned by hand. */
+  function turnless(it) {
+    if (it.fit.sym === undefined) it.fit.sym = AF.quarterSymmetric(it.fit);
+    return it.fit.sym;
+  }
   function jobs() {
     return items.map(function (it, t) {
-      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && rotating };
+      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && rotating && !turnless(it) };
       if (it.fill) {
         // Auto-arrange off: the parts are all kept, so a part with extra ones asked for (or one that was just changed by the + or -) is a count like any other,
         // the share and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of the share.
@@ -3697,7 +3720,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   /** Is there a layout worth looking for another of? One program, rotation allowed, laid out by AutoFit, nothing running. */
   function sugWanted() {
-    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && rotating && items[0].prog.canRotate && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
+    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && rotating && items[0].prog.canRotate && !turnless(items[0]) && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
       !parts.some(function (p) { return p.fixed || p.skip; }) && !/running|tool|prob|homing|alarm|hold|jog/i.test(sender) && !drag;
   }
   function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } if (sug.url) { try { URL.revokeObjectURL(sug.url); } catch (e) {} sug.url = null; } }
@@ -3789,7 +3812,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
   function arrangeAgain() {
     opened = null; mind(); unpin(); sel = null;
-    if (!(rotating && items.length === 1 && items[0].prog.canRotate)) { arrange(); return; }
+    if (!(rotating && items.length === 1 && items[0].prog.canRotate && !turnless(items[0]))) { arrange(); return; }
     var run = ++layRun;
     progress(true, 'Trying a few angles…');
     setTimeout(function () {
@@ -3986,6 +4009,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var go = $('go');
     go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : !items.length ? 'No parts yet' : allOff() ? 'All parts are at 0' : 'No room for a part';
     go.disabled = !n || busy;
+    var armed = n && clash.some(Boolean) && warned === partsSig();
+    if (armed) go.textContent = 'Generate anyway (' + n + (n === 1 ? ' part' : ' parts') + ')';
+    go.classList.toggle('af-armed', !!armed);
     $('fsave').disabled = !n;
     zoomUi(); drawSpindle(); tally(); bar();
   }
@@ -4416,6 +4442,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (!moving && canUndoRemove()) acts.push(['Undo remove', undoRemove]);
     if (message && !(sug.found && !selOpen())) hint = message;
     $('hint').textContent = hint;
+    $('hint').classList.toggle('af-redhint', !!redNote && hint === redNote);
     // The angle of the selected part, or of all the picked ones: what they are turned to, and where a new one is typed.
     var angBox = $('anglebox'), ang = $('angle'), angList = moving ? [] : angleParts();
     if (angBox) {
@@ -5646,16 +5673,25 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     svg.addEventListener('pointercancel', function (e) { end(e, true); });
   }
 
+  /** The layout as one string, to tell whether the parts are where they were when the overlap was pointed out. */
+  function partsSig() { return parts.map(function (p) { return [p.x.toFixed(2), p.y.toFixed(2), p.q, p.a || 0, p.skip ? 1 : 0].join(','); }).join(';'); }
+  /** The overlap warning is the one thing to notice: the line under the drawing and the Generate button flash red. */
+  function alertFlash() {
+    ['.af-bar', '#af-go'].forEach(function (sel) {
+      var el = root.querySelector(sel); if (!el) return;
+      el.classList.remove('af-alert'); void el.offsetWidth; el.classList.add('af-alert'); // restarts the animation
+    });
+  }
   function generate() {
     if (busy) return;
     // Parts the operator turned or placed by eye may be in the way of something: say so once, then do as asked.
     var hits = clash.filter(Boolean).length;
     if (hits) {
-      var sig = parts.map(function (p) { return [p.x.toFixed(2), p.y.toFixed(2), p.q, p.a || 0, p.skip ? 1 : 0].join(','); }).join(';');
+      var sig = partsSig();
       if (warned !== sig) {
         warned = sig;
         message = redNote = hits + (hits === 1 ? ' part overlaps' : ' parts overlap') + ' something (red). Press Generate again to cut anyway.';
-        bar(true);
+        bar(true); draw(); alertFlash();
         return;
       }
     }
