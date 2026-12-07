@@ -756,7 +756,7 @@
 
     /** The convex pieces of the kept loops and tails, or null (and why) when there is nothing to gain from nesting. */
     function piecesFrom(kept, tails, diag, why) {
-      var MAXP = 14;
+      var MAXP = 60;
       var eps = Math.max(0.03, diag * 0.0005), pieces, outer, tries;
       for (tries = 0; tries < 6; tries++, eps *= 2) {
         pieces = []; outer = [];

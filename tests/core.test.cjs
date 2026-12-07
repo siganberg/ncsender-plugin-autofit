@@ -1532,16 +1532,21 @@ test('units put back after the last move (a laser program ends with G20) are not
   assert.ok(AF.readProgram('G20\nG1 X1 Y0 F5\nG21\nG1 X5 Y0\nM30', () => 3).error, 'a change before the cut is still refused');
 });
 
-test('nest: a part with many notches is packed by a few pieces that cover it', () => {
-  const pts = [[0, 0], [400, 0], [400, 40]];
-  for (let i = 0; i < 20; i++) pts.push([385 - i * 20, 40], [385 - i * 20, 20], [375 - i * 20, 20], [375 - i * 20, 40]);
-  pts.push([0, 40]);
-  const comb = read(outline(pts));
+test('nest: a part with many notches is packed by pieces that cover it, as fine as the limit allows', () => {
+  const combOf = teeth => {
+    const pts = [[0, 0], [20 * teeth, 0], [20 * teeth, 40]];
+    for (let i = 0; i < teeth; i++) pts.push([20 * teeth - 15 - i * 20, 40], [20 * teeth - 15 - i * 20, 20], [20 * teeth - 25 - i * 20, 20], [20 * teeth - 25 - i * 20, 40]);
+    pts.push([0, 40]);
+    return read(outline(pts));
+  };
+  const fine = combOf(14);
+  assert.ok(fine.nest && fine.nest.pieces.length > 14 && fine.nest.pieces.length <= 60, 'a comb keeps its teeth: ' + (fine.nest && fine.nest.pieces.length));
+  const comb = combOf(40); // more notches than pieces are allowed: pieces are joined
   assert.ok(comb.nest, 'nestable: ' + comb.nestWhy);
-  assert.ok(comb.nest.pieces.length <= 14, 'pieces: ' + comb.nest.pieces.length);
+  assert.ok(comb.nest.pieces.length <= 60, 'pieces: ' + comb.nest.pieces.length);
   const inPiece = (v, pc) => pc.p.every((a, i) => { const b = pc.p[(i + 1) % pc.p.length]; return (b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x) >= -1e-6; });
   const flat = comb.strokes.flat();
   assert.ok(flat.every(v => comb.nest.pieces.some(pc => inPiece(v, pc))), 'every point of the cut is inside a piece');
   const f = AF.scaled(comb, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
-  assert.ok(AF.arrange({ shape, X: 450, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }).length >= 2);
+  assert.ok(AF.arrange({ shape, X: 900, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }).length >= 2);
 });
