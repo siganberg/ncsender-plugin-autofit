@@ -1638,3 +1638,16 @@ test('a better layout: the empty rectangle left over, and a search over base ang
   assert.ok(seen.some(x => Math.abs(x.deg) > 0.5 && Math.abs(x.deg) < 45));
   assert.equal(s.next(), null);
 });
+
+test('nest: the hull covers the pieces, so a bad area is never closer than the clearance by the real outline', () => {
+  const cut = (pts, z = -2) => ['G0 Z5', 'G0 X' + pts[0][0] + ' Y' + pts[0][1], 'G1 Z' + z + ' F300', ...pts.slice(1).map(([x, y], i) => 'G1 X' + x + ' Y' + y + (i === 0 ? ' F1500' : ''))];
+  const k = 36, open = read(['G21 G90', 'T1 M6', ...cut(stickPoints.slice(0, k + 1)), ...cut(stickPoints.slice(k + 1).concat([stickPoints[0]])), 'G0 Z5', 'M30'].join('\n'));
+  const f = AF.scaled(open, 1, false), shape = new AF.Shape([f.h], 6.35, 12.7, [f.nest]);
+  assert.ok(f.nest, 'an open-stroke cut is nested');
+  for (let q = 0; q < 4; q++) shape.piecesOf(q).forEach(pc => pc.v.forEach(v => { for (let d = 0; d < 64; d++) assert.ok(v.x * Math.cos(d * Math.PI / 32) + v.y * Math.sin(d * Math.PI / 32) + pc.r <= shape.h[q][d] + 1e-6, `piece vertex past the hull at ${d}`); }));
+  const bad = [{ x: 200, y: 300, r: 12.7 }, { x: 560, y: 600, r: 12.7 }, { x: 150, y: 900, r: 12.7 }];
+  const lay = AF.arrange({ shape, X: 700, Y: 1100, bad, keep: [], jobs: [{ type: 0, qty: 6, canRotate: true }], budget: 120 });
+  assert.equal(lay.length, 6);
+  const clear = (kn, p) => Math.min(...shape.piecesOf(shape.vq(p)).map(pc => { const x = kn.x - p.x, y = kn.y - p.y; let inn = true, d = Infinity; pc.v.forEach((a, i) => { const b = pc.v[(i + 1) % pc.v.length], ex = b.x - a.x, ey = b.y - a.y, f2 = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1e-12))); if (ex * (y - a.y) - ey * (x - a.x) < 0) inn = false; d = Math.min(d, Math.hypot(x - a.x - f2 * ex, y - a.y - f2 * ey)); }); return (inn ? 0 : d) - pc.r - kn.r; }));
+  bad.forEach(kn => lay.forEach(p => assert.ok(clear(kn, p) >= 3 - 0.01, `bad area at ${kn.x},${kn.y}: ${clear(kn, p).toFixed(2)}`)));
+});

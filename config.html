@@ -1551,6 +1551,18 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 
     function Shape(h, gap, edge, nests) {
       var types = typeof h[0] === 'number' ? [h] : h;
+      // The hull of a part has to cover its pieces (the outline grid errs a little outside the cut), or a part could be
+      // taken as clear of another, or of a bad area, by its hull while the pieces are closer than the gap.
+      if (nests) {
+        var cover = typeof h[0] === 'number' ? [nests] : nests;
+        types = types.map(function (o, t) {
+          var nn = cover[t] && cover[t].pieces && cover[t].pieces.length > 1 ? cover[t] : null;
+          if (!nn) return o;
+          var g = o.slice();
+          nn.pieces.forEach(function (pc) { pc.p.forEach(function (v) { for (var k = 0; k < N; k++) g[k] = Math.max(g[k], v.x * UX[k] + v.y * UY[k] + pc.r); }); });
+          return g;
+        });
+      }
       this.gap = gap;
       this.edge = edge === undefined ? 3 : edge;
       this.far = Math.max.apply(null, types.map(function (o) { return Math.max.apply(null, o); }));
