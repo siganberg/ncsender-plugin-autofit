@@ -1900,7 +1900,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (!this.onMaterial(x, y, q)) return false;
       for (i = 0; i < this.bad.length; i++) {
         var b = this.bad[i], dx = b.x - x, dy = b.y - y, ok = false;
-        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR;
+        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR - 1e-6;
         if (!ok && this.s.pc && this.s.pc[q]) ok = this.s.awayFrom(q, dx, dy, b.r + CLEAR);
         if (!ok) return false;
       }
@@ -2601,8 +2601,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         }
         return hi;
       };
-      if (o.solve === 'x') { var x = least(o.Y, true); return x === null ? { x: mx, y: o.Y, ok: false } : { x: x, y: o.Y, ok: true, partial: partial }; }
-      if (o.solve === 'y') { var y = least(o.X, false); return y === null ? { x: o.X, y: my, ok: false } : { x: o.X, y: y, ok: true, partial: partial }; }
+      if (o.solve === 'x') { var x = least(o.Y, true); return x === null ? { x: isFinite(mx) ? mx : o.X || 0, y: o.Y, ok: false } : { x: x, y: o.Y, ok: true, partial: partial }; }
+      if (o.solve === 'y') { var y = least(o.X, false); return y === null ? { x: o.X, y: isFinite(my) ? my : o.Y || 0, ok: false } : { x: o.X, y: y, ok: true, partial: partial }; }
       // Both: from the deepest board down, a handful of depths. The least width only grows as the depth shrinks, so each
       // search starts from the last; the best shape by area wins, and with the same area the longer along X.
       var ymin = Infinity, q;
@@ -2617,7 +2617,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         from = Math.max(from, xx);
         if (!best || xx * yy < best.x * best.y * 0.995 || (xx * yy <= best.x * best.y * 1.005 && xx > best.x)) best = { x: xx, y: yy };
       }
-      if (!best) return { x: mx, y: my, ok: false };
+      if (!best) return { x: isFinite(mx) ? mx : o.X || 0, y: isFinite(my) ? my : o.Y || 0, ok: false }; // no travel known: the size it had
       // The depths were tried coarsely; the one that won is searched again closely.
       var fine = least(best.y, true, Math.max(from - 1, best.x - 2 * coarse));
       return { x: fine === null ? best.x : Math.min(best.x, fine), y: best.y, ok: true, partial: partial };
@@ -2657,12 +2657,19 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       best = { list: base, n: base.length, u: used(base, o.shape) };
       sideAngles(o.shape, 0, max || 3).forEach(function (deg) {
         var sh = o.shape.rotated(deg), ox = Object.create(o);
-        ox.shape = sh; ox.budget = quick; if (o.fine) ox.fine = o.fine.rotated(deg);
+        ox.shape = sh; ox.budget = quick; ox.info = o.info ? {} : undefined; if (o.fine) ox.fine = o.fine.rotated(deg);
         var list = arrange(ox), u = used(list, sh);
         if (list.length > best.n || (list.length === best.n && u < best.u - 0.002)) {
-          best = { list: list.map(function (p) { p.a = ((p.a || 0) + deg) % 360; return p; }), n: list.length, u: u };
+          best = { list: list.map(function (p) {
+            // The turn is kept as quarter turns and 0 to 90 degrees on top, as a hand turn is, so a saved layout reads back.
+            var a = (p.a || 0) + deg, k = Math.floor(a / 90);
+            p.a = Math.round((a - 90 * k) * 1e6) / 1e6 || undefined;
+            p.q = (p.q & ~3) | (((p.q & 3) + k + 4) & 3);
+            return p;
+          }), n: list.length, u: u, info: ox.info };
         }
       });
+      if (o.info && best.info) o.info.base = best.info.base;
       return best.list;
     }
 
@@ -3326,6 +3333,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (run !== sizeRun) return;
       if (r.error) { say(r.error === 'none' ? '' : 'Fit stock to parts needs a count for every part.'); arrange(); return; }
       mat.x = Math.ceil(r.x * 10) / 10; mat.y = Math.ceil(r.y * 10) / 10;
+      parts = []; // sized for a fresh layout, so the parts are laid out afresh, kept ones or not
       reg = region(); bad = bad.filter(onMat); save();
       var n = items.reduce(function (t, it) { return t + it.qty; }, 0);
       message = r.ok ? 'The stock needs ' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ' for ' + n + (n === 1 ? ' part' : ' parts') + (r.partial ? ' (the best found in the time)' : '') + '.'

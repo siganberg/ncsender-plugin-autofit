@@ -1591,3 +1591,22 @@ test('arrange at a few base angles: never fewer parts, every part legal, turned 
   assert.ok(AF.arrangeAngles({ shape, X: 700, Y: 500, bad: [], keep: kept, jobs, budget: 60 }).every(p => !p.a));
   assert.ok(AF.arrangeAngles({ shape, X: 610, Y: 400, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: false }], budget: 60 }).every(p => (p.q & 3) === 0 && !p.a));
 });
+
+test('review fixes: angle layouts read back, no infinite stock, the winner\'s base is told', () => {
+  const tri = read(triangle), f = AF.scaled(tri, 1, false), shape = new AF.Shape([f.h], 3, 3);
+  const jobs = [{ type: 0, qty: Infinity, canRotate: true }], info = {};
+  const o = { shape, X: 610, Y: 400, bad: [], keep: [], jobs, budget: 60, info };
+  const best = AF.arrangeAngles(o);
+  best.forEach(p => assert.ok(!p.a || (p.a > 0 && p.a < 90), 'a turn is kept in 0 to 90: ' + p.a));
+  // A layout turned at a base angle comes back from its own header as it was
+  const meta = { mat: { kind: 'rect', x: 610, y: 400 }, gap: 3, edge: 3, nest: false, bad: [], qty: [best.length], fill: [true], extra: [0], fit: [0] };
+  const lay = AF.readLayout(AF.generate([tri], best, ['t'], -5, true, [1], false, meta));
+  assert.equal(lay.parts.length, best.length);
+  lay.parts.forEach((p, i) => { assert.ok(Math.abs((p.a || 0) - (best[i].a || 0)) < 1e-4 && p.q === (best[i].q & 3), `part ${i}`); });
+  assert.equal(info.base[0], best.length, 'what fits is what the winning layout holds');
+  // A size is always finite: no travel known and no time to search
+  for (const solve of ['x', 'y', 'both']) {
+    const r = AF.fitStock({ shape, jobs: [{ type: 0, qty: 60, canRotate: true }], solve, X: 300, Y: 200, time: 1 });
+    assert.ok(Number.isFinite(r.x) && Number.isFinite(r.y), solve + ' ' + JSON.stringify(r));
+  }
+});
