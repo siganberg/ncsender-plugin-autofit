@@ -242,7 +242,9 @@
     color: var(--color-text-secondary); font-size: 9px; line-height: 1;
   }
   #af-root .af-arrows button:hover { color: var(--color-text-primary); background: var(--color-surface-muted); }
-  #af-root .af-chip .af-switch { min-height: 32px; padding: 0 4px; font-size: 14px; }
+  #af-root .af-chip .af-switch, #af-root .af-all .af-switch { min-height: 32px; padding: 0 4px; font-size: 14px; }
+  #af-root .af-switch[aria-checked=mixed] i { border-color: var(--color-accent); }
+  #af-root .af-switch[aria-checked=mixed] i::before { background: var(--color-accent); transform: translateX(9px); }
   #af-root .af-got { flex: none; font-size: 14px; font-weight: 700; color: var(--af-c, var(--color-text-primary)); white-space: nowrap; }
   #af-root .af-got.af-less { color: #d64545; font-weight: 600; }
   #af-root .af-chip .af-x { min-width: 28px; min-height: 24px; height: 24px; padding: 0; border-color: transparent; font-size: 14px; }
@@ -4757,6 +4759,19 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     row.querySelectorAll('.af-qty button')[1].onclick = function () { step(1); };
     row.querySelector('.af-up').onclick = function () { size(Math.min(SCALE_MAX, (sizeNow() === null ? 100 : sizeNow()) + 1)); };
     row.querySelector('.af-dn').onclick = function () { size(Math.max(SCALE_MIN, (sizeNow() === null ? 100 : sizeNow()) - 1)); };
+    // Fill for every program: all on unless all are on already, then all off. Each as its own switch does it.
+    $('allfill').onclick = function () {
+      if (fitActive()) return;
+      var on = !items.every(function (it) { return it.fill; });
+      items.forEach(function (it, t) {
+        if (it.fill === on) return;
+        if (it.fill && (it.extra | 0)) it.qty = goalOf(it, t);
+        it.fill = on;
+      });
+      items.forEach(function (o) { if (o.fill) { o.extra = 0; o.base = undefined; o.hold = false; } });
+      if (!auto) parts = parts.filter(function (p) { return !items[p.q >> 2].fill; });
+      partsRow(); relayout();
+    };
     allRow.now = { q: qtyNow, z: sizeNow };
   }
   function allShow() {
@@ -4764,6 +4779,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var q = $('allq'), z = $('alls'), a = allRow.now.q(), b = allRow.now.z();
     if (document.activeElement !== q) { q.value = a === null ? '' : a; q.placeholder = '\u2014'; }
     if (document.activeElement !== z) { z.value = b === null ? '' : b; z.placeholder = '\u2014'; }
+    var n = items.filter(function (it) { return it.fill; }).length, f = $('allfill');
+    f.setAttribute('aria-checked', n === 0 ? 'false' : n === items.length ? 'true' : 'mixed');
+    f.disabled = fitActive();
   }
   var setters = []; // per program: how the card sets its count and size, for the row that sets all of them
   function partsRow() {
@@ -5371,7 +5389,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<span class="af-gap">Gap</span><label class="af-ustep"><input id="af-gap" type="text" data-unit="length" data-min="0" inputmode="decimal" aria-label="Gap between parts">' + unit + '</label>' +
       '<span class="af-gap">Edge</span><label class="af-ustep"><input id="af-edge" type="text" data-unit="length" data-min="0" inputmode="decimal" aria-label="Margin along the edges of the material">' + unit + '</label>' +
       '</div></div>' +
-      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button><div class="af-all" id="af-all" hidden title="Sets every program at once: how many of each, and their size. Each card can still be changed on its own afterwards."><span class="af-allt">All</span><span class="af-qty"><button type="button" aria-label="One fewer of every part">−</button><label class="af-num"><input type="number" id="af-allq" min="0" max="' + AF.MAX_PARTS + '" step="1" inputmode="numeric" aria-label="Count of every part"></label><button type="button" aria-label="One more of every part">+</button></span><div class="af-num af-size"><input type="number" id="af-alls" min="' + SCALE_MIN + '" max="' + SCALE_MAX + '" step="1" inputmode="decimal" aria-label="Size of every part in percent">%<span class="af-arrows"><button type="button" class="af-up" aria-label="Every part bigger" tabindex="-1">▲</button><button type="button" class="af-dn" aria-label="Every part smaller" tabindex="-1">▼</button></span></div></div></div><div class="af-plist" id="af-parts"></div></div>' +
+      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button><div class="af-all" id="af-all" hidden title="Sets every program at once: how many of each, and their size. Each card can still be changed on its own afterwards."><span class="af-allt">All</span><span class="af-qty"><button type="button" aria-label="One fewer of every part">−</button><label class="af-num"><input type="number" id="af-allq" min="0" max="' + AF.MAX_PARTS + '" step="1" inputmode="numeric" aria-label="Count of every part"></label><button type="button" aria-label="One more of every part">+</button></span><div class="af-num af-size"><input type="number" id="af-alls" min="' + SCALE_MIN + '" max="' + SCALE_MAX + '" step="1" inputmode="decimal" aria-label="Size of every part in percent">%<span class="af-arrows"><button type="button" class="af-up" aria-label="Every part bigger" tabindex="-1">▲</button><button type="button" class="af-dn" aria-label="Every part smaller" tabindex="-1">▼</button></span></div><button type="button" class="af-switch" id="af-allfill" role="switch" title="Fill for every program at once: each takes its share of the room, as evenly as it goes, so the material is filled with every shape. Off: every program goes back to its own count.">Fill<i></i></button></div></div><div class="af-plist" id="af-parts"></div></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
       '<div class="af-zoom" role="group" aria-label="Zoom"><button type="button" id="af-zout" aria-label="Zoom out" title="Zoom out">−</button><span id="af-zlevel">100%</span><button type="button" id="af-zin" aria-label="Zoom in" title="Zoom in. The wheel zooms where the pointer is.">+</button><button type="button" id="af-zfit" title="Show all the material">Fit</button></div></div>' +
       '<div class="af-bar"><div class="af-prog" id="af-busy" role="progressbar" aria-label="Laying out the parts" hidden><i></i></div><p id="af-hint" aria-live="polite"></p>' +
