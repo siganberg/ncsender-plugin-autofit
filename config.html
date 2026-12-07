@@ -120,6 +120,11 @@
     flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 20px; min-height: 69px;
     border-top: 1px solid var(--af-line);
   }
+  #af-root .af-prog { flex: 0 0 120px; height: 6px; border-radius: 3px; background: var(--af-line); overflow: hidden; }
+  #af-root .af-prog[hidden] { display: none; }
+  #af-root .af-prog i { display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--color-accent, #2f7de1); animation: af-run 1.1s ease-in-out infinite; will-change: transform; }
+  @keyframes af-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { #af-root .af-prog i { animation-duration: 3s; } }
   #af-root .af-bar p { flex: 1 1 160px; color: var(--color-text-secondary); font-size: 14px; }
   #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
   /* The angle of the selected part, to read while it is turned and to type a new one. */
@@ -3452,7 +3457,33 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function itemOf(p) { return items[p.q >> 2]; }
   function letter(t) { return String.fromCharCode(65 + t % 26); }
 
+  /**
+   * A layout of many intricate parts (36 laser ornaments nested on a sheet) takes seconds, and the page cannot repaint while
+   * it works. So the line under the drawing says what is going on and an animated bar runs (it is animated by the
+   * compositor, so it keeps moving while the page is busy) before the work starts, and goes when it is done.
+   */
+  var layRun = 0, lastN = 0; // lastN: how many parts the last layout held, the best guess for what Fill will place
+  function countWanted() {
+    return items.reduce(function (t, it) { return t + (it.fill ? Math.max(8, parts.length, lastN) : it.qty | 0); }, 0);
+  }
+  function heavy() {
+    var n = countWanted();
+    return !!shape && (n >= 30 || (nested && n >= 10) || (rotating && n >= 20));
+  }
+  function progress(on, text) {
+    var el = $('busy'); if (el) el.hidden = !on;
+    if (on) say(text);
+  }
   function arrange(angles) {
+    if (!heavy()) { arrangeNow(angles); return; }
+    var run = ++layRun, n = countWanted();
+    progress(true, 'Nesting ' + n + ' parts. Complex shapes take a while…');
+    setTimeout(function () {
+      if (!alive() || run !== layRun) return;
+      try { message = ''; arrangeNow(angles); } finally { if (run === layRun) progress(false); }
+    }, 60);
+  }
+  function arrangeNow(angles) {
     spot = null;
     reg = region();
     var info = {}, keep = parts.filter(function (p) { return p.fixed; }), js = jobs(), how = angles ? AF.arrangeAngles : AF.arrange;
@@ -3474,6 +3505,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (info.base && info.base[t] !== undefined && (auto || !(it.extra | 0))) it.base = info.base[t];
       else if (!(it.extra | 0) && !held) it.base = layoutCount(t);
     });
+    lastN = parts.length;
     if (!auto) lock();
     if (parts.indexOf(sel) < 0 && bad.indexOf(sel) < 0 && corners().indexOf(sel) < 0) sel = null;
     draw();
@@ -3511,19 +3543,20 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function sizeStock() {
     var run = ++sizeRun;
     if (noFill()) partsRow();
-    say('Sizing the stock…');
+    progress(true, 'Sizing the stock…');
     setTimeout(function () {
       if (!alive() || run !== sizeRun) return;
+      progress(false);
       var r = AF.fitStock({ shape: shape, jobs: jobs(), bad: bad, solve: sizing.axis, X: mat.x, Y: mat.y, maxX: ms.maxTravelX, maxY: ms.maxTravelY });
       if (run !== sizeRun) return;
-      if (r.error) { say(r.error === 'none' ? '' : 'Fit stock to parts needs a count for every part.'); arrange(); return; }
+      if (r.error) { say(r.error === 'none' ? '' : 'Fit stock to parts needs a count for every part.'); arrangeNow(); return; }
       mat.x = Math.ceil(r.x * 10) / 10; mat.y = Math.ceil(r.y * 10) / 10;
       parts = []; // sized for a fresh layout, so the parts are laid out afresh, kept ones or not
       reg = region(); bad = bad.filter(onMat); save();
       var n = items.reduce(function (t, it) { return t + it.qty; }, 0);
       message = r.ok ? 'The stock needs ' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ' for ' + n + (n === 1 ? ' part' : ' parts') + (r.partial ? ' (the best found in the time)' : '') + '.'
         : 'The parts do not fit the machine\'s travel (' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ').';
-      arrange();
+      arrangeNow();
     }, 30);
   }
   function trim() {
@@ -3648,10 +3681,10 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (!hit && !freed) { draw(); return; } // a bad area that touches nothing changes nothing
     var undo = { parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), auto: auto }, prev = undoTo;
     keepers.forEach(function (p) { p.fixed = true; });
-    arrange();
+    arrangeNow();
     parts.forEach(function (p) { if (was.has(p) && auto) p.fixed = was.get(p); }); // held in place only while the rest were placed
     var minimal = parts;
-    unpin(); arrange();
+    unpin(); arrangeNow();
     if (live(parts) > live(minimal)) { undoTo = undo; say('Laid out again: it holds ' + (live(parts) - live(minimal)) + (live(parts) - live(minimal) === 1 ? ' more part' : ' more parts') + '. Undo arrange goes back.'); return; }
     parts = minimal; undoTo = prev;
     shareFromLayout();
@@ -3663,8 +3696,12 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function arrangeAgain() {
     opened = null; mind(); unpin(); sel = null;
     if (!(rotating && items.length === 1 && items[0].prog.canRotate)) { arrange(); return; }
-    say('Trying a few angles…');
-    setTimeout(function () { if (!alive()) return; message = ''; arrange(true); }, 30);
+    var run = ++layRun;
+    progress(true, 'Trying a few angles…');
+    setTimeout(function () {
+      if (!alive() || run !== layRun) return;
+      try { message = ''; arrangeNow(true); } finally { if (run === layRun) progress(false); }
+    }, 60);
   }
   function syncAuto() { var el = $('auto'); if (el) el.setAttribute('aria-checked', auto); }
   function setAuto(on) {
@@ -4982,7 +5019,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
       '<div class="af-zoom" role="group" aria-label="Zoom"><button type="button" id="af-zout" aria-label="Zoom out" title="Zoom out">−</button><span id="af-zlevel">100%</span><button type="button" id="af-zin" aria-label="Zoom in" title="Zoom in. The wheel zooms where the pointer is.">+</button><button type="button" id="af-zfit" title="Show all the material">Fit</button></div></div>' +
-      '<div class="af-bar"><p id="af-hint" aria-live="polite"></p>' +
+      '<div class="af-bar"><div class="af-prog" id="af-busy" role="progressbar" aria-label="Laying out the parts" hidden><i></i></div><p id="af-hint" aria-live="polite"></p>' +
       '<div class="af-angle" id="af-anglebox" hidden title="How far the part is turned, in degrees anticlockwise. With several parts picked, each of them is turned about its own middle. Type an angle and press Enter; the up and down keys turn by 1 degree, with Shift by 15."><span id="af-anglelabel">Angle</span>' +
       '<label class="af-num"><input id="af-angle" type="number" inputmode="decimal" step="any" aria-label="Angle of the selected part, in degrees anticlockwise">\u00b0</label></div>' +
       '<span class="af-acts" id="af-acts"></span></div></div>' +
