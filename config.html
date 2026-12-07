@@ -3127,9 +3127,21 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
    * Fit stock to parts: the smallest stock for the part counts. Runs when an option changes (counts, sizes, turning, Nest,
    * Gap, Edge, the switch), never on opening, so a size that was typed stays as typed until then.
    */
+  /** Fit stock to parts is on for a rectangle: it needs a count for every part, so no part is on Fill. */
+  function fitActive() { return sizing.on && mat.kind === 'rect'; }
+  /** Turns Fill off everywhere, keeping the count each part has now. True when it changed anything. */
+  function noFill() {
+    var any = false;
+    items.forEach(function (it, t) {
+      if (!it.fill) return;
+      var have = Math.min(AF.MAX_PARTS, parts.filter(function (p) { return p.q >> 2 === t; }).length);
+      it.fill = false; it.extra = 0; it.base = undefined; if (have) it.qty = have; any = true;
+    });
+    return any;
+  }
   function sizeStock() {
     var run = ++sizeRun;
-    if (items.some(function (it) { return it.fill; })) { say('Fit stock to parts needs a count for every part: turn Fill off.'); arrange(); return; }
+    if (noFill()) partsRow();
     say('Sizing the stock…');
     setTimeout(function () {
       if (!alive() || run !== sizeRun) return;
@@ -3829,6 +3841,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       var fill = pick('.af-switch');
       fill.title = 'Fill: this part takes its share of the room that is left, the same number of each part on Fill. The + and - ask for more or fewer than fit equally. Turned off, the count goes back to what it was (with Auto-arrange off, to the parts that are there).';
       fill.setAttribute('aria-checked', it.fill);
+      fill.disabled = fitActive();
+      if (fill.disabled) fill.title = 'Fit stock to parts needs a count for every part. Turn it off to use Fill.';
       fill.onclick = function () {
         // Parts on Fill share what is left, the same number of each. The count is not touched while a part is on Fill,
         // so turned off again it is the number it was before.
@@ -4119,7 +4133,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
           var X = mat.x, Y = mat.y, cx = Math.round(X * 0.6), cy = Math.round(Y * 0.6);
           mat.pts = [{ x: 0, y: 0 }, { x: X, y: 0 }, { x: X, y: cy }, { x: cx, y: cy }, { x: cx, y: Y }, { x: 0, y: Y }];
         }
-        message = ''; sel = null; kinds(); changed();
+        message = ''; sel = null; kinds(); if (fitActive()) noFill(); partsRow(); changed();
       };
     });
     $('move').onclick = function () { var p = spot; spot = null; if (p) travel(p); bar(); };
@@ -4162,7 +4176,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     $('rotate').setAttribute('aria-checked', rotating);
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
-    tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) relayout(); else { sizeRun++; message = ''; bar(); } });
+    tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) { noFill(); partsRow(); relayout(); } else { sizeRun++; message = ''; partsRow(); bar(); } });
     root.querySelectorAll('[data-axis]').forEach(function (b) { b.onclick = function () { sizing.axis = b.dataset.axis; kinds(); save(); relayout(); }; });
     tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });
