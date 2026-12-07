@@ -2302,15 +2302,46 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       });
       // Several parts on Fill share what is left, as evenly as it goes.
       var fills = order.filter(function (i) { return jobs[i].qty === Infinity; }), even = fills.length > 1;
-      order.forEach(function (i) {
-        if (even && jobs[i].qty === Infinity) return;
-        var j = jobs[i], have = keep.list.filter(function (p) { return p.q >> 2 === j.type; }).length; // removed ones still count
-        var need = j.qty === Infinity ? Infinity : Math.min(j.qty - have, MAX_PARTS - placed.length);
-        if (!(need > 0)) return;
-        // What is placed stays where it is while the next part is fitted round it.
-        placed.forEach(function (p) { p.lock = true; });
-        placed = placed.concat(fillWith(o, R, shape, placed, j, need, area[i]));
-      });
+      var base0 = keep.list.slice(), typeOf = function (t) { return function (p) { return p.q >> 2 === t; }; };
+      // Each program, biggest first, gets all the copies asked for (whole), or the programs take turns, one copy of each in
+      // a round (rounds), which is fairer when not everything fits.
+      var quickO = Object.create(o); quickO.budget = Math.min(o.budget || 250, 12); // one copy at a time: a short search each
+      var place = function (rounds) {
+        var got = base0.slice();
+        var one = function (i, limit) {
+          var j = jobs[i], have = got.filter(typeOf(j.type)).length; // removed ones still count
+          var need = j.qty === Infinity ? Infinity : Math.min(j.qty - have, MAX_PARTS - got.length);
+          if (limit) need = Math.min(need, limit);
+          if (!(need > 0)) return 0;
+          // What is placed stays where it is while the next part is fitted round it.
+          got.forEach(function (p) { p.lock = true; });
+          var add = fillWith(rounds ? quickO : o, R, shape, got, j, need, area[i]);
+          got = got.concat(add);
+          return add.length;
+        };
+        if (rounds) {
+          for (var r = 0; r < MAX_PARTS; r++) {
+            var any = 0;
+            order.forEach(function (i) { if (jobs[i].qty !== Infinity) any += one(i, 1); });
+            if (!any) break;
+          }
+        }
+        order.forEach(function (i) {
+          if (even && jobs[i].qty === Infinity) return;
+          if (rounds && jobs[i].qty !== Infinity) return;
+          one(i, 0);
+        });
+        got.forEach(function (p) { delete p.lock; });
+        return got;
+      };
+      var placed = place(false), counted = jobs.filter(function (j) { return j.qty !== Infinity && j.qty > 0; });
+      var worst = function (l) { return counted.reduce(function (m, j) { return Math.min(m, Math.min(1, l.filter(typeOf(j.type)).length / j.qty)); }, 1); };
+      // Not every program got its copies: some got all and others none. Taking turns spreads what fits, and is used when
+      // every program ends up with more of what it asked for (or as many, and more parts in all).
+      if (counted.length > 1 && worst(placed) < 1) {
+        var fair = place(true);
+        if (worst(fair) > worst(placed) + 1e-9 || (Math.abs(worst(fair) - worst(placed)) < 1e-9 && fair.length > placed.length)) placed = fair;
+      }
       if (even && placed.length < MAX_PARTS) {
         placed.forEach(function (p) { p.lock = true; });
         placed = placed.concat(fillEvenly(o, R, shape, placed, fills.map(function (i) { return jobs[i]; })));
@@ -3531,11 +3562,11 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   function arrange(angles) {
     if (!heavy()) { arrangeNow(angles); return; }
-    var run = ++layRun, n = countWanted();
+    var run = ++layRun, n = countWanted(), said = message; // what the caller said (Opened ...) is said again when the layout is done
     progress(true, 'Nesting ' + n + ' parts. Complex shapes take a while…');
     setTimeout(function () {
       if (!alive() || run !== layRun) return;
-      try { message = ''; arrangeNow(angles); } finally { if (run === layRun) progress(false); }
+      try { message = said; arrangeNow(angles); } finally { if (run === layRun) progress(false); }
     }, 60);
   }
   function arrangeNow(angles) {
@@ -3601,7 +3632,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     progress(true, 'Sizing the stock…');
     setTimeout(function () {
       if (!alive() || run !== sizeRun) return;
-      progress(false);
+      try { sizeNow(); } finally { if (run === sizeRun) progress(false); } // the bar stays while the slow part runs
+    }, 60);
+    function sizeNow() {
       var r = AF.fitStock({ shape: shape, jobs: jobs(), bad: bad, solve: sizing.axis, X: mat.x, Y: mat.y, maxX: ms.maxTravelX, maxY: ms.maxTravelY });
       if (run !== sizeRun) return;
       if (r.error) { say(r.error === 'none' ? '' : 'Fit stock to parts needs a count for every part.'); arrangeNow(); return; }
@@ -3612,7 +3645,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       message = r.ok ? 'The stock needs ' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ' for ' + n + (n === 1 ? ' part' : ' parts') + (r.partial ? ' (the best found in the time)' : '') + '.'
         : 'The parts do not fit the machine\'s travel (' + show(mat.x) + ' × ' + show(mat.y) + ' ' + unit + ').';
       arrangeNow();
-    }, 30);
+    }
   }
   function trim() {
     var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), drop = [];
@@ -4659,7 +4692,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
           var dx = m.clientX - x0;
           if (!live) {
             if (Math.abs(dx) < 5) return;
-            live = true; last = x0; sizeIn.blur(); // the first 5 px count too try { sizeIn.setPointerCapture(id); } catch (x) {}
+            live = true; last = x0; sizeIn.blur(); // the first 5 px count too
             size.classList.add('af-scrub'); document.body.classList.add('af-scrubbing');
             var sel_ = window.getSelection && window.getSelection(); if (sel_) sel_.removeAllRanges();
           }
@@ -4936,20 +4969,22 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         .then(function (g) { done++; show(done / N * 0.5, 'Reading ' + done + ' of ' + N + ' programs'); return g; });
     };
     Promise.all(todo.map(fetchOne)).then(function (got) {
+      got.forEach(function (g) { delete reading[g.f.path]; });
+      if (!alive() || !$('addall')) return;
       show(0.5, 'Making a layout of ' + N + ' programs. Complex shapes take a while…', true);
       // Let the bar paint before the work that blocks the page starts.
       setTimeout(function () {
         var added = 0, bad = [];
+        if (!alive() || !$('addall')) return;
+        try {
         got.forEach(function (g) {
-          delete reading[g.f.path];
           if (g.bad || /^\s*\(AutoFit: /.test(g.content)) { bad.push(g.f.name + (g.bad ? ' could not be read' : ' is a saved layout')); return; }
           var made = makeItem({ name: g.f.name, file: g.f.path, content: g.content });
           if (made.error) { bad.push(g.f.name + ': ' + made.error); return; }
           items.push(made.item); added++;
         });
-        $('addall').disabled = false;
         if (added) itemsChanged();
-        bar.hidden = true;
+        } finally { $('addall').disabled = false; bar.hidden = true; }
         listFiles();
         pickMsg('Added ' + added + (added === 1 ? ' program' : ' programs') + (bad.length ? '. ' + bad.length + ' not added: ' + bad.slice(0, 3).join('; ') + (bad.length > 3 ? '…' : '') : '.'), bad.length > 0 && !added);
       }, 60);
@@ -5272,7 +5307,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     $('rotate').setAttribute('aria-checked', rotating);
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
-    tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) { noFill(); partsRow(); relayout(); } else { sizeRun++; message = ''; partsRow(); bar(); } });
+    tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) { noFill(); partsRow(); relayout(); } else { sizeRun++; progress(false); message = ''; partsRow(); bar(); } });
     root.querySelectorAll('[data-axis]').forEach(function (b) { b.onclick = function () { sizing.axis = b.dataset.axis; kinds(); save(); relayout(); }; });
     tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });

@@ -1749,3 +1749,17 @@ test('arrange again keeps an angle found before: extraAngles is tried, so the la
   assert.ok(again.length >= best.n, `with the found angle ${best.deg}: ${again.length} vs ${best.n}`);
   again.forEach(p => assert.ok(Number.isFinite(p.x)));
 });
+
+test('counted programs that do not all fit take turns: each gets a copy before any gets two', () => {
+  const box = (w, d) => AF.scaled(read(`G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG1 X${w} Y0 F900\nX${w} Y${d}\nX0 Y${d}\nX0 Y0\nG0 Z5\nM30`), 1, false);
+  const fits = [160, 140, 120, 100, 80, 60].map(n => box(n, n));
+  const shape = new AF.Shape(fits.map(f => f.h), 3, 3);
+  const jobs = fits.map((f, t) => ({ type: t, qty: 2, canRotate: false }));
+  const lay = AF.arrange({ shape, region: AF.rect(350, 350), bad: [], keep: [], jobs, budget: 60 });
+  const per = fits.map((f, t) => lay.filter(p => p.q >> 2 === t).length);
+  assert.ok(lay.length < 12, 'not everything fits: ' + lay.length);
+  assert.ok(per.every(n => n >= 1), 'every program has a copy: ' + per.join(','));
+  // and when everything fits nothing changes
+  const all = AF.arrange({ shape, region: AF.rect(900, 900), bad: [], keep: [], jobs, budget: 60 });
+  assert.deepEqual(fits.map((f, t) => all.filter(p => p.q >> 2 === t).length), [2, 2, 2, 2, 2, 2]);
+});
