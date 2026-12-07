@@ -1569,3 +1569,25 @@ test('nest: a bad area in a hollow of a part is clear of it, and on the part is 
   }
   assert.ok(nest.count >= hull.count, nest.count + ' vs ' + hull.count);
 });
+
+test('arrange at a few base angles: never fewer parts, every part legal, turned parts carry their angle', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const jobs = [{ type: 0, qty: Infinity, canRotate: true }];
+  const angles = AF.sideAngles ? AF.sideAngles(shape, 0, 3) : null;
+  let gained = 0;
+  for (const [X, Y] of [[610, 400], [900, 600], [700, 500], [533, 229]]) {
+    const o = { shape, X, Y, bad: [], keep: [], jobs, budget: 60 };
+    const plain = AF.arrange(o), best = AF.arrangeAngles(o);
+    assert.ok(best.length >= plain.length, `${X}x${Y}: ${best.length} vs ${plain.length}`);
+    if (best.length > plain.length) { gained++; assert.ok(best.some(p => p.a), 'the gain came from a turned base angle'); }
+    const b = new AF.Board(shape, X, Y, [], best);
+    best.forEach(p => assert.ok(b.free(p.x, p.y, shape.vq(p), p), `${X}x${Y} part at ${p.x},${p.y} turn ${p.a}`));
+    // and nothing is closer than the gap by the real outlines
+    best.forEach((p, i) => best.forEach((q, j) => { if (i < j) assert.ok(shape.clear(shape.vq(p), shape.vq(q), p.x - q.x, p.y - q.y)); }));
+  }
+  assert.ok(gained >= 1, 'a board where a few extra angles fit another part');
+  // kept parts, several programs, rotation off: left to the plain layout
+  const kept = AF.arrange({ shape, X: 700, Y: 500, bad: [], keep: [], jobs, budget: 60 }).slice(0, 1).map(p => ({ ...p, fixed: true }));
+  assert.ok(AF.arrangeAngles({ shape, X: 700, Y: 500, bad: [], keep: kept, jobs, budget: 60 }).every(p => !p.a));
+  assert.ok(AF.arrangeAngles({ shape, X: 610, Y: 400, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: false }], budget: 60 }).every(p => (p.q & 3) === 0 && !p.a));
+});

@@ -1650,6 +1650,16 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       this.vmap[key] = at;
       return at;
     };
+    /** The same parts with every part turned a further deg degrees as its first position: for laying out at another base angle. */
+    Shape.prototype.rotated = function (deg) {
+      var types = this.nbase / 4, h = [], nests = [], t, v, any = false;
+      for (t = 0; t < types; t++) {
+        v = this.turned(4 * t, deg);
+        h.push(this.h[v]);
+        if (this.pc && this.pc[v]) { any = true; nests.push({ pieces: this.pc[v].map(function (pc) { return { p: pc.v, r: pc.r }; }), outer: [] }); } else nests.push(null);
+      }
+      return new Shape(h, this.gap, this.edge, any ? nests : undefined);
+    };
     /** The variant a placed part is in: its quarter turn q, and the turn it was given by hand (a, in degrees) on top of that. */
     Shape.prototype.vq = function (p) { return p.a ? this.turned(p.q, p.a) : p.q; };
     /** Forgets the turned variants when there are very many (after a long drag). Call it only between operations. */
@@ -2577,6 +2587,49 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       return best ? { x: best.x, y: best.y, ok: true, partial: partial } : { x: mx, y: my, ok: false };
     }
 
+    /**
+     * A few base angles worth a try for a part: the ones that lay its longest straight sides along X or Y. Degrees,
+     * never a quarter turn, at most `max`.
+     */
+    function sideAngles(shape, type, max) {
+      var pcs = shape.pc && shape.pc[4 * type], pts = [];
+      if (pcs) pcs.forEach(function (pc) { Array.prototype.push.apply(pts, pc.v); }); else pts = shape.outlineOf(4 * type);
+      var H = hullPoly(pts), edges = [], out = [];
+      H.forEach(function (a, i) { var b = H[(i + 1) % H.length]; edges.push({ l: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI }); });
+      edges.sort(function (x, y) { return y.l - x.l; });
+      edges.forEach(function (e) {
+        var a = -e.a % 90; if (a > 45) a -= 90; if (a <= -45) a += 90;
+        if (Math.abs(a) < 1.5 || out.length >= max) return;
+        if (out.every(function (o) { return Math.abs(o - a) > 2; })) out.push(Math.round(a * 10) / 10);
+      });
+      return out;
+    }
+    /**
+     * arrange, tried again with the part turned to each of a few base angles (see sideAngles); the layout that holds the
+     * most parts wins, and with the same number the one that uses the least of the material. Only for one program and
+     * with no part kept in place. The parts come back as quarter turns q with the base angle as their turn a.
+     */
+    function arrangeAngles(o, max) {
+      var jobs = o.jobs || [{ type: 0, qty: Infinity, canRotate: o.canRotate }], R = o.region || rect(o.X, o.Y), best = null;
+      var base = arrange(o), quick = Math.min(o.budget || 250, 100);
+      if (jobs.length !== 1 || !jobs[0].canRotate || (o.keep && o.keep.length) || o.shape.roundOf[0]) return base;
+      var used = function (list, sh) {
+        var ex = R.x0, ey = R.y0;
+        list.forEach(function (p) { ex = Math.max(ex, p.x + sh.h[sh.vq(p)][0]); ey = Math.max(ey, p.y + sh.h[sh.vq(p)][N / 4]); });
+        return Math.min((ex - R.x0) / (R.x1 - R.x0), (ey - R.y0) / (R.y1 - R.y0));
+      };
+      best = { list: base, n: base.length, u: used(base, o.shape) };
+      sideAngles(o.shape, 0, max || 3).forEach(function (deg) {
+        var sh = o.shape.rotated(deg), ox = Object.create(o);
+        ox.shape = sh; ox.budget = quick; if (o.fine) ox.fine = o.fine.rotated(deg);
+        var list = arrange(ox), u = used(list, sh);
+        if (list.length > best.n || (list.length === best.n && u < best.u - 0.002)) {
+          best = { list: list.map(function (p) { p.a = ((p.a || 0) + deg) % 360; return p; }), n: list.length, u: u };
+        }
+      });
+      return best.list;
+    }
+
     /** Cutting order: always on to the nearest part, starting at X0 Y0. */
     function inOrder(list) {
       var left = list.slice(), out = [], x = 0, y = 0;
@@ -3037,7 +3090,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -3181,11 +3234,11 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function itemOf(p) { return items[p.q >> 2]; }
   function letter(t) { return String.fromCharCode(65 + t % 26); }
 
-  function arrange() {
+  function arrange(angles) {
     spot = null;
     reg = region();
     var info = {};
-    parts = shape ? AF.arrange({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: parts.filter(function (p) { return p.fixed; }), jobs: jobs(), info: info }) : [];
+    parts = shape ? (angles ? AF.arrangeAngles : AF.arrange)({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: parts.filter(function (p) { return p.fixed; }), jobs: jobs(), info: info }) : [];
     // What fits equally is kept while extra ones are asked for, so that asking for none again brings back a part that was taken away. Without them it is the parts that are there.
     items.forEach(function (it, t) {
       it.hold = false;
@@ -3270,7 +3323,13 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     syncAuto(); draw();
   }
   /** On request: all the parts afresh. Auto-arrange, if it is off, stays off, so the new layout stays as it is. */
-  function arrangeAgain() { mind(); unpin(); sel = null; arrange(); }
+  /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
+  function arrangeAgain() {
+    mind(); unpin(); sel = null;
+    if (!(rotating && items.length === 1 && items[0].prog.canRotate)) { arrange(); return; }
+    say('Trying a few angles…');
+    setTimeout(function () { if (!alive()) return; message = ''; arrange(true); }, 30);
+  }
   function syncAuto() { var el = $('auto'); if (el) el.setAttribute('aria-checked', auto); }
   function setAuto(on) {
     if (on === auto) return;
@@ -3702,7 +3761,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       else if (zoom.s > 1) hint = 'Zoomed in. Drag the background to move around. Fit shows all the material.';
       else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.';
       if (parts.length > 1) acts.push(['Select parts', startPick]);
-      if (items.length && (!auto || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
+      if (items.length && (!auto || rotating || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
       if (undoTo) acts.push(['Undo arrange', undoArrange]);
       if (bad.length) acts.push(['Clear bad areas', function () { bad = []; relayout(); }]);
     }
@@ -4184,7 +4243,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<div class="af-side"><div class="af-dro"><div><span>X</span><b id="af-px"></b></div><div><span>Y</span><b id="af-py"></b></div><div><span>Z</span><b id="af-pz"></b></div></div>' +
       '<nc-step-control></nc-step-control><nc-jog-control></nc-jog-control>' +
       '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
-      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" class="af-switch" id="af-rotate" role="switch" aria-label="Allow part rotation" title="Parts may be turned (quarter turns, and by hand) to fit more. Off, every part is cut as the program has it.">Allow rotation<i></i></button><button type="button" id="af-go"></button></span></div>' +
+      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" class="af-switch" id="af-rotate" role="switch" aria-label="Allow part rotation" title="Parts may be turned (quarter turns, and by hand) to fit more. Arrange again also tries a few other angles that lay the long straight sides of the part along X or Y. Off, every part is cut as the program has it.">Allow rotation<i></i></button><button type="button" id="af-go"></button></span></div>' +
       '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
       '<div class="af-pickhead"><h2>Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
       '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
