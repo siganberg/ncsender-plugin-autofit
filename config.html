@@ -134,9 +134,9 @@
   @media (prefers-reduced-motion: reduce) { #af-root .af-bar.af-alert, #af-root #af-go.af-alert { animation-duration: 1.5s; animation-iteration-count: 1; } }
   #af-root .af-bar p { flex: 1 1 160px; color: var(--color-text-secondary); font-size: 14px; }
   #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
-  /* A layout suggestion waits: Apply breathes like the TLS button in ncSender, a solid off-red fill with a dark overlay fading
+  /* A layout suggestion waits: Apply breathes like the TLS button in ncSender, a solid accent (green) fill with a dark overlay fading
      in and out above it (opacity only, so the compositor does it and nothing behind shows through). */
-  #af-root .af-acts .af-glow { position: relative; overflow: hidden; background: #d9534f; border-color: #d9534f; color: #fff; }
+  #af-root .af-acts .af-glow { position: relative; overflow: hidden; background: var(--color-accent); border-color: var(--color-accent); color: #fff; }
   #af-root .af-acts .af-glow span { position: relative; z-index: 1; }
   #af-root .af-acts .af-glow::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: rgba(20, 20, 30, 0.55); animation: af-breathe 1.4s ease-in-out infinite; will-change: opacity; }
   @keyframes af-breathe { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
