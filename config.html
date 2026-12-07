@@ -2750,26 +2750,37 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
      * with more parts, then with a larger empty rectangle left over. For one program, with rotation allowed.
      */
     function angleSearch(o) {
-      var R = o.region || rect(o.X, o.Y), todo = [0].concat(sideAngles(o.shape, 0, 3)), done = [], stage = 0, results = [];
+      var R = o.region || rect(o.X, o.Y), todo = [0].concat(sideAngles(o.shape, 0, 3)), done = [], phase = 0, results = [], plain = null, best = null, since = 0, ended = false;
       var norm = function (d) { d = ((d % 90) + 90) % 90; return Math.round((d > 45 ? d - 90 : d) * 100) / 100; };
       var seen = function (d) { return done.concat(todo).some(function (x) { return Math.abs(x - d) < 0.4 || Math.abs(Math.abs(x - d) - 90) < 0.4; }); };
       var better = function (a, b) { return a.n > b.n || (a.n === b.n && a.empty > b.empty * 1.001); };
+      // Clearly better than the layout as it is: another part, or 15% more room in one piece.
+      var strong = function (r) { return plain && (r.n > plain.n || (r.n === plain.n && plain.n >= 1 && r.empty >= plain.empty * 1.15)); };
+      var ranked = function () { return results.slice(1).sort(function (a, b) { return better(a, b) ? -1 : better(b, a) ? 1 : 0; }); };
+      var add = function (d) { d = norm(d); if (Math.abs(d) >= 0.5 && !seen(d)) todo.push(d); };
+      var around = function (n, steps) { ranked().slice(0, n).forEach(function (r) { steps.forEach(function (d) { add(r.deg + d); }); }); };
+      var grid = function () { [15, 30, 45, 60, 75].forEach(add); };
+      // What to try next. When the straight sides already beat the layout, close in on that angle first; else look over the whole range.
       var plan = function () {
-        var top = results.slice().sort(function (a, b) { return better(a, b) ? -1 : better(b, a) ? 1 : 0; });
-        var add = function (d) { d = norm(d); if (Math.abs(d) >= 0.5 && !seen(d)) todo.push(d); };
-        if (stage === 0) [15, 30, 45, 60, 75].forEach(add);
-        else if (stage === 1) top.slice(0, 2).forEach(function (r) { [-5, 5, -2.5, 2.5].forEach(function (d) { add(r.deg + d); }); });
-        else if (stage === 2) top.slice(0, 1).forEach(function (r) { [-1.5, 1.5, -0.75, 0.75].forEach(function (d) { add(r.deg + d); }); });
-        stage++;
+        var promising = best && best !== plain && strong(best), steps = promising
+          ? [function () { around(1, [-5, 5, -2.5, 2.5]); }, function () { around(1, [-1.5, 1.5, -0.75, 0.75]); }, grid, function () { around(2, [-5, 5, -2.5, 2.5]); }, function () { around(1, [-1.5, 1.5, -0.75, 0.75]); }]
+          : [grid, function () { around(2, [-5, 5, -2.5, 2.5]); }, function () { around(1, [-1.5, 1.5, -0.75, 0.75]); }];
+        while (!todo.length && phase < steps.length) steps[phase++]();
+        phase = phase >= steps.length ? Infinity : phase;
       };
+      var firstBatch = todo.length;
       return {
         next: function () {
-          while (!todo.length && stage < 3) plan();
+          if (ended) return null;
+          if (!todo.length && results.length >= firstBatch) plan();
           if (!todo.length) return null;
           var deg = todo.shift(), r = layoutAtAngle(o, deg, o.budget || 300);
           done.push(deg);
           var out = { deg: deg, list: r.list, info: r.info, n: r.list.length, empty: emptyArea(o.shape, R, o.bad, r.list) };
           results.push(out);
+          if (!plain) { plain = out; best = out; } else if (better(out, best)) { best = out; since = 0; } else since++;
+          // Enough: something clearly better, and the last few angles did not beat it.
+          if (best !== plain && strong(best) && since >= 5) ended = true;
           return out;
         },
         better: better
@@ -3540,7 +3551,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var sig = sugSignature();
     if (sig !== sug.sig) { sug.sig = sig; sug.idle = Date.now(); sugDrop(); return; }
     if (sug.ran === sig || sug.worker || !sugWanted()) return;
-    if (Date.now() - sug.idle >= 4000) sugStart();
+    if (Date.now() - sug.idle >= 2000) sugStart();
   }, 1000);
   function prog_ok() { return items.length > 0 && !!reg; }
   ['pointerdown', 'keydown', 'wheel', 'input'].forEach(function (ev) { root.addEventListener(ev, function () { sug.idle = Date.now(); }, true); });

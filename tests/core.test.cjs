@@ -1651,3 +1651,21 @@ test('nest: the hull covers the pieces, so a bad area is never closer than the c
   const clear = (kn, p) => Math.min(...shape.piecesOf(shape.vq(p)).map(pc => { const x = kn.x - p.x, y = kn.y - p.y; let inn = true, d = Infinity; pc.v.forEach((a, i) => { const b = pc.v[(i + 1) % pc.v.length], ex = b.x - a.x, ey = b.y - a.y, f2 = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1e-12))); if (ex * (y - a.y) - ey * (x - a.x) < 0) inn = false; d = Math.min(d, Math.hypot(x - a.x - f2 * ex, y - a.y - f2 * ey)); }); return (inn ? 0 : d) - pc.r - kn.r; }));
   bad.forEach(kn => lay.forEach(p => assert.ok(clear(kn, p) >= 3 - 0.01, `bad area at ${kn.x},${kn.y}: ${clear(kn, p).toFixed(2)}`)));
 });
+
+test('the angle search closes in on a good angle first and stops once something clearly better stands', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]), R = AF.rect(900, 600);
+  const s = AF.angleSearch({ shape, region: R, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }), seen = [];
+  let r;
+  while ((r = s.next())) seen.push(r);
+  const plain = seen[0], best = seen.reduce((b, x) => (s.better(x, b) ? x : b), plain);
+  assert.ok(best.n > plain.n, 'an angle holds more: ' + best.n + ' vs ' + plain.n);
+  assert.ok(seen.length < 15, 'it stops early: ' + seen.length + ' angles');
+  // the angles tried after the straight sides are close to the best one found there, not the 15 degree grid
+  const side = seen.slice(1, 4), top = side.reduce((b, x) => (s.better(x, b) ? x : b), side[0]);
+  assert.ok(seen.slice(4, 6).some(x => Math.abs(x.deg - top.deg) <= 5.01), 'close to ' + top.deg + ': ' + seen.slice(4, 6).map(x => x.deg));
+  // no strong result: it looks over the whole range
+  const flat = AF.angleSearch({ shape, region: AF.rect(700, 500), bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 40 });
+  let n = 0;
+  while (flat.next()) n++;
+  assert.ok(n >= 12, 'a board with nothing better is searched widely: ' + n);
+});
