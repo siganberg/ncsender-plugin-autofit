@@ -3450,9 +3450,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (it.fit.sym === undefined) it.fit.sym = AF.quarterSymmetric(it.fit);
     return it.fit.sym;
   }
-  function jobs() {
+  function jobs(maybe) {
     return items.map(function (it, t) {
-      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && rotating && !turnless(it) };
+      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && (rotating || maybe) && !turnless(it) };
       if (it.fill) {
         // Auto-arrange off: the parts are all kept, so a part with extra ones asked for (or one that was just changed by the + or -) is a count like any other,
         // the share and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of the share.
@@ -3498,6 +3498,16 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (!shape) return null;
     if (nested) return shape;
     return fine || (fine = new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, items.map(function (it) { return it.fit.nest; })));
+  }
+  /**
+   * Which parts are in the way. With Nest off the layout keeps the hulls apart, but the real outlines (a little wider, as the
+   * outline is drawn from a grid) would call parts that sit exactly a gap apart overlapping. A part clear by its hull is clear.
+   */
+  function clashing() {
+    var fine = AF.clashes(fineShape(), reg, bad, parts);
+    if (nested || !fine.some(Boolean)) return fine;
+    var hull = AF.clashes(shape, reg, bad, parts);
+    return fine.map(function (c, i) { return c && hull[i]; });
   }
   /**
    * A part dropped where it clears the others by their real outlines but would overlap by their hulls: Nest is off,
@@ -3704,7 +3714,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
    * rectangle on the material, says so under the drawing: Apply, or Dismiss. It never changes the layout by itself, is
    * dropped as soon as anything changes, and stops when the machine is busy or the dialog is hidden.
    */
-  var sug = { worker: null, sig: '', idle: Date.now(), ran: '', best: null, now: null, found: null, off: false };
+  var sug = { needs: [], worker: null, sig: '', idle: Date.now(), ran: '', best: null, now: null, found: null, off: false };
   function coreSource() {
     var all = [].map.call(document.scripts, function (t) { return t.textContent; }).join('\n'), a = all.indexOf('// ==== core ' + 'start'), b = all.indexOf('// ==== core ' + 'end');
     return a >= 0 && b > a ? all.slice(a, b) : null;
@@ -3720,7 +3730,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   /** Is there a layout worth looking for another of? One program, rotation allowed, laid out by AutoFit, nothing running. */
   function sugWanted() {
-    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && rotating && items[0].prog.canRotate && !turnless(items[0]) && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
+    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && items[0].prog.canRotate && !turnless(items[0]) && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
       !parts.some(function (p) { return p.fixed || p.skip; }) && !/running|tool|prob|homing|alarm|hold|jog/i.test(sender) && !drag;
   }
   function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } if (sug.url) { try { URL.revokeObjectURL(sug.url); } catch (e) {} sug.url = null; } }
@@ -3735,6 +3745,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       w = new Worker(sug.url);
     } catch (e) { sug.off = true; return; }
     sug.worker = w; sug.ran = sug.sig; sug.best = null;
+    // Found with Nest and rotation as they would be turned on: Apply switches on what is off.
+    sug.needs = (nested ? [] : ['Nest']).concat(rotating || !items[0].prog.canRotate ? [] : ['Allow rotation']);
     sug.now = { n: parts.filter(function (p) { return !p.skip; }).length, empty: AF.emptyArea(shape, reg, bad, parts) };
     w.onerror = function () { sug.off = true; sugStop(); };
     w.onmessage = function (e) {
@@ -3744,16 +3756,16 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       var b = sug.best;
       if (!b || r.n > b.n || (r.n === b.n && r.empty > b.empty * 1.001)) {
         sug.best = r;
-        var more = r.n - sug.now.n, room = sug.now.empty ? r.empty / sug.now.empty : 1, area = reg.x1 - reg.x0 > 0 ? (reg.x1 - reg.x0) * (reg.y1 - reg.y0) : 1;
-        if (more > 0) sug.found = { r: r, text: 'A better layout holds ' + more + (more === 1 ? ' more part' : ' more parts') + ' (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
-        else if (r.n === sug.now.n && sug.now.n >= 1 && room >= 1.15 && r.empty - sug.now.empty >= 0.02 * area) sug.found = { r: r, text: 'A better layout leaves ' + Math.round((room - 1) * 100) + '% more room in one piece (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
+        var needs = sug.needs, lead = needs.length ? 'With ' + needs.join(' and ') + ' on, a' : 'A', more = r.n - sug.now.n, room = sug.now.empty ? r.empty / sug.now.empty : 1, area = reg.x1 - reg.x0 > 0 ? (reg.x1 - reg.x0) * (reg.y1 - reg.y0) : 1;
+        if (more > 0) sug.found = { r: r, needs: needs, text: lead + ' better layout holds ' + more + (more === 1 ? ' more part' : ' more parts') + ' (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
+        else if (r.n === sug.now.n && sug.now.n >= 1 && room >= 1.15 && r.empty - sug.now.empty >= 0.02 * area) sug.found = { r: r, needs: needs, text: lead + ' better layout leaves ' + Math.round((room - 1) * 100) + '% more room in one piece (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
         else sug.found = null;
         sug.hadFound = !!sug.found;
         bar(true);
       }
     };
-    var spec = { h: items.map(function (it) { return it.fit.h; }), nests: nested ? items.map(nestOf) : undefined, gap: gap, edge: edge, bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }),
-      region: mat.kind === 'circle' ? { kind: 'circle', d: mat.d } : { kind: 'rect', x: mat.x, y: mat.y }, jobs: jobs() };
+    var spec = { h: items.map(function (it) { return it.fit.h; }), nests: items.map(nestOf), gap: gap, edge: edge, bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }),
+      region: mat.kind === 'circle' ? { kind: 'circle', d: mat.d } : { kind: 'rect', x: mat.x, y: mat.y }, jobs: jobs(true) };
     w.postMessage(spec);
   }
   function applySuggestion() {
@@ -3761,6 +3773,11 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     // Computed for the layout as it was: anything changed since (even in the last second) and it is not applied.
     if (sugSignature() !== sug.ran) { sugDrop(); sug.sig = ''; bar(true); return; }
     mind(); sel = null;
+    if (f.needs && f.needs.length) {
+      if (!rotating && f.needs.indexOf('Allow rotation') >= 0) { rotating = true; $('rotate').setAttribute('aria-checked', true); }
+      if (!nested && f.needs.indexOf('Nest') >= 0) { nested = true; $('nest').setAttribute('aria-checked', true); makeShape(); }
+      headline(); partsRow(); save();
+    }
     appliedDeg = { deg: f.r.deg, key: setupKey() };
     parts = AF.inOrder(f.r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: false, skip: false }; }));
     shareFromLayout(); // the share is what the layout holds
@@ -3928,7 +3945,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     remember();
     if (!W || !H) return;
     // Every part is looked at against the real outlines, turned by hand or not: the ones in the way are drawn red.
-    clash = shape ? AF.clashes(fineShape(), reg, bad, parts) : [];
+    clash = shape ? clashing() : [];
     // The warning about red parts is gone once none is red.
     if (redNote && message === redNote && !clash.some(Boolean)) message = '';
     var X = reg.x1 - reg.x0, Y = reg.y1 - reg.y0, o = '', i;
@@ -4321,7 +4338,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var deg = knob && knob.querySelector('.af-deg'), dat = degAt(k), ang = $('angle');
     if (deg) { deg.setAttribute('x', dat.x); deg.setAttribute('y', dat.y); deg.textContent = parseFloat(turnOf(o).toFixed(1)) + '\u00b0'; }
     if (ang) ang.value = parseFloat(turnOf(o).toFixed(1));
-    var cl = AF.clashes(fineShape(), reg, bad, parts);
+    var cl = clashing();
     root.querySelectorAll('.af-item[data-p]').forEach(function (el) { el.classList.toggle('af-bad', !!cl[el.dataset.p]); });
     $('hint').textContent = 'Turned ' + parseFloat(turnOf(o).toFixed(1)) + '\u00b0' + (cl[parts.indexOf(o)] ? ': overlaps something' : '');
   }
