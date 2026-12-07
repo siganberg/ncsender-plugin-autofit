@@ -1551,17 +1551,17 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 
     function Shape(h, gap, edge, nests) {
       var types = typeof h[0] === 'number' ? [h] : h;
-      // The hull of a part has to cover its pieces (the outline grid errs a little outside the cut), or a part could be
-      // taken as clear of another, or of a bad area, by its hull while the pieces are closer than the gap.
+      // The outline grid errs a little outside the cut, so a piece may poke past the part's hull. The hull is the quick test
+      // (clear of another part, clear of a bad area), so it is trusted only with this much to spare.
+      this.slack = 0;
       if (nests) {
-        var cover = typeof h[0] === 'number' ? [nests] : nests;
-        types = types.map(function (o, t) {
+        var cover = typeof h[0] === 'number' ? [nests] : nests, slack = 0;
+        types.forEach(function (o, t) {
           var nn = cover[t] && cover[t].pieces && cover[t].pieces.length > 1 ? cover[t] : null;
-          if (!nn) return o;
-          var g = o.slice();
-          nn.pieces.forEach(function (pc) { pc.p.forEach(function (v) { for (var k = 0; k < N; k++) g[k] = Math.max(g[k], v.x * UX[k] + v.y * UY[k] + pc.r); }); });
-          return g;
+          if (!nn) return;
+          nn.pieces.forEach(function (pc) { pc.p.forEach(function (v) { for (var k = 0; k < N; k++) slack = Math.max(slack, v.x * UX[k] + v.y * UY[k] + pc.r - o[k]); }); });
         });
+        this.slack = slack > 0 ? slack + 0.3 : 0;
       }
       this.gap = gap;
       this.edge = edge === undefined ? 3 : edge;
@@ -1589,7 +1589,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     }
     /** The pieces of a variant: its own, or its whole convex outline as one. */
     Shape.prototype.piecesOf = function (q) {
-      return this.pc[q] || this.hp[q] || (this.hp[q] = [makePiece(cleanLoop(outline(this.h[q])) || outline(this.h[q]), 0)]);
+      return (this.pc && this.pc[q]) || this.hp[q] || (this.hp[q] = [makePiece(cleanLoop(outline(this.h[q])) || outline(this.h[q]), 0)]);
     };
     /**
      * Where copy a lies, with b at the origin, when a piece of it just touches a piece of b with a corner:
@@ -1615,7 +1615,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
      * the pieces too, so a part that is within another one's convex outline but in a hollow of it is clear.
      */
     Shape.prototype.clear = function (a, b, dx, dy) {
-      if (this.apart(a, b, dx, dy)) return true;
+      if (this.apart(a, b, dx, dy, this.slack * 2)) return true;
       if (!this.pc || (!this.pc[a] && !this.pc[b])) return false;
       var A = this.piecesOf(a), B = this.piecesOf(b), g = this.gap, key = a * VK + b, ks = this.kc[key] || (this.kc[key] = []);
       for (var i = 0; i < A.length; i++) {
@@ -1707,12 +1707,12 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       return s;
     };
     /** Is a copy at distance (dx, dy) clear of another by the gap? */
-    Shape.prototype.apart = function (a, b, dx, dy) {
-      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim = s.min + this.gap - 1e-6;
+    Shape.prototype.apart = function (a, b, dx, dy, extra) {
+      var s = this.sum(a, b), d2 = dx * dx + dy * dy, lim = s.min + this.gap - 1e-6, more = extra || 0;
       if (d2 < lim * lim) return false;
-      lim = (s.max + this.gap) * 1.002;
+      lim = (s.max + this.gap + more) * 1.002;
       if (d2 >= lim * lim) return true;
-      for (var k = 0; k < N; k++) if (dx * UX[k] + dy * UY[k] - s.v[k] >= this.gap - 1e-6) return true;
+      for (var k = 0; k < N; k++) if (dx * UX[k] + dy * UY[k] - s.v[k] >= this.gap + more - 1e-6) return true;
       return false;
     };
     /** Smallest distance along c, with the other copy already o along m, that is clear. */
@@ -1912,7 +1912,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (!this.onMaterial(x, y, q)) return false;
       for (i = 0; i < this.bad.length; i++) {
         var b = this.bad[i], dx = b.x - x, dy = b.y - y, ok = false;
-        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR - 1e-6;
+        for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] - this.s.slack >= b.r + CLEAR - 1e-6;
         if (!ok && this.s.pc && this.s.pc[q]) ok = this.s.awayFrom(q, dx, dy, b.r + CLEAR);
         if (!ok) return false;
       }
@@ -3500,10 +3500,10 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   /** Is there a layout worth looking for another of? One program, rotation allowed, laid out by AutoFit, nothing running. */
   function sugWanted() {
-    return !sug.off && !document.hidden && items.length === 1 && rotating && items[0].prog.canRotate && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
+    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && rotating && items[0].prog.canRotate && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
       !parts.some(function (p) { return p.fixed || p.skip; }) && !/running|tool|prob|homing|alarm|hold|jog/i.test(sender) && !drag;
   }
-  function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } }
+  function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } if (sug.url) { try { URL.revokeObjectURL(sug.url); } catch (e) {} sug.url = null; } }
   function sugDrop() { sugStop(); sug.found = null; sug.best = null; sug.ran = ''; if (sug.hadFound) { sug.hadFound = false; bar(true); } }
   function sugStart() {
     var src = coreSource();
@@ -3511,7 +3511,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var w;
     try {
       var body = src + '\nvar run = 0, flag = {};\nonmessage = function (e) {\n var m = e.data;\n if (m.cmd === "stop") { flag.stop = true; return; }\n var id = ++run; flag = { stop: false };\n var my = flag;\n var sh = new AF.Shape(m.h, m.gap, m.edge, m.nests), R = m.region.kind === "circle" ? AF.circle(m.region.d) : m.region.kind === "free" ? AF.polygon(m.region.pts) : AF.rect(m.region.x, m.region.y);\n var s = AF.angleSearch({ shape: sh, region: R, bad: m.bad, keep: [], jobs: m.jobs, budget: 300 });\n (function step() {\n  if (my.stop) return;\n  var r = s.next();\n  if (!r) { postMessage({ done: true }); return; }\n  postMessage({ deg: r.deg, n: r.n, empty: r.empty, list: r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || 0 }; }) });\n  setTimeout(step, 0);\n })();\n};';
-      w = new Worker(URL.createObjectURL(new Blob([body], { type: 'text/javascript' })));
+      sug.url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+      w = new Worker(sug.url);
     } catch (e) { sug.off = true; return; }
     sug.worker = w; sug.ran = sug.sig; sug.best = null;
     sug.now = { n: parts.filter(function (p) { return !p.skip; }).length, empty: AF.emptyArea(shape, reg, bad, parts) };
@@ -3537,8 +3538,11 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   function applySuggestion() {
     var f = sug.found; if (!f) return;
+    // Computed for the layout as it was: anything changed since (even in the last second) and it is not applied.
+    if (sugSignature() !== sug.ran) { sugDrop(); sug.sig = ''; bar(true); return; }
     mind(); sel = null;
     parts = AF.inOrder(f.r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: false, skip: false }; }));
+    items.forEach(function (it, t) { it.hold = false; if (it.fill && !(it.extra | 0)) it.base = layoutCount(t); }); // what fits equally is what the layout holds
     if (!auto) lock();
     sug.found = null; sug.hadFound = false; sug.ran = sug.sig = sugSignature();
     draw();
@@ -3550,6 +3554,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (!shape || !prog_ok()) return;
     var sig = sugSignature();
     if (sig !== sug.sig) { sug.sig = sig; sug.idle = Date.now(); sugDrop(); return; }
+    if (sug.worker && !sugWanted()) { sugDrop(); return; } // the machine got busy, the dialog was hidden, or something else made it moot
     if (sug.ran === sig || sug.worker || !sugWanted()) return;
     if (Date.now() - sug.idle >= 2000) sugStart();
   }, 1000);
@@ -3557,24 +3562,30 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   ['pointerdown', 'keydown', 'wheel', 'input'].forEach(function (ev) { root.addEventListener(ev, function () { sug.idle = Date.now(); }, true); });
 
   /**
-   * A bad area was marked, moved, resized or removed. A layout that is clear of it stands as it is (a rotated pattern
-   * from Arrange again too): only the parts it now touches are placed again, round the others, which stay where they
-   * are; the parts on Fill take whatever room that frees. If that holds fewer parts than before, everything is laid out afresh.
+   * A bad area was marked, moved, resized or removed (freed: it gave room back, so more parts might fit now). A layout
+   * that is clear of it stands as it is (a rotated pattern from Arrange again too): only the parts it touches are
+   * placed again, round the others, which stay where they are, and the parts on Fill take whatever room that frees.
+   * Where room was given back, or parts had to move, a fresh layout is tried too, and it replaces the layout only when
+   * it holds more parts (Undo arrange goes back).
    */
-  function badChanged() {
+  function badChanged(freed) {
     if (!shape || !parts.length) { arrange(); return; }
     reg = region();
+    var live = function (l) { return l.filter(function (p) { return !p.skip; }).length; };
     var probe = new AF.Board(fineShape(), reg, 0, bad), was = new Map(), keepers = [], hit = 0;
     parts.forEach(function (p) { if (p.skip || probe.free(p.x, p.y, vqOf(p), p)) { keepers.push(p); was.set(p, p.fixed); } else hit++; });
-    var count = parts.filter(function (p) { return !p.skip; }).length;
+    if (!hit && !freed) { draw(); return; } // a bad area that touches nothing changes nothing
+    var undo = { parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), auto: auto }, prev = undoTo;
     keepers.forEach(function (p) { p.fixed = true; });
     arrange();
     parts.forEach(function (p) { if (was.has(p) && auto) p.fixed = was.get(p); }); // held in place only while the rest were placed
-    if (parts.filter(function (p) { return !p.skip; }).length < count) {
-      var minimal = parts;
-      unpin(); arrange();
-      if (parts.filter(function (p) { return !p.skip; }).length <= minimal.filter(function (p) { return !p.skip; }).length) { parts = minimal; draw(); } // no more parts by starting over: keep what stands
-    } else if (hit) say(hit + (hit === 1 ? ' part' : ' parts') + ' moved off the bad area.');
+    var minimal = parts;
+    unpin(); arrange();
+    if (live(parts) > live(minimal)) { undoTo = undo; say('Laid out again: it holds ' + (live(parts) - live(minimal)) + (live(parts) - live(minimal) === 1 ? ' more part' : ' more parts') + '. Undo arrange goes back.'); return; }
+    parts = minimal; undoTo = prev;
+    items.forEach(function (it, t) { it.hold = false; if (it.fill && !(it.extra | 0)) it.base = layoutCount(t); });
+    if (hit) message = hit + (hit === 1 ? ' part' : ' parts') + ' moved off the bad area.'; else if (message && /moved off|Laid out again/.test(message)) message = '';
+    draw();
   }
 
   /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
@@ -3985,9 +3996,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       acts.push(pickMode ? ['Done', endPick] : ['Clear', function () { picks = []; sel = null; draw(); }]);
     } else if (bad.indexOf(sel) >= 0) {
       hint = 'Bad area, ' + show(sel.r * 2) + ' ' + unit;
-      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); badChanged(); }],
+      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); badChanged(true); }],
         ['Larger', function () { sel.r = Math.min(300, sel.r + (imperial ? 3.175 : 3)); badChanged(); }],
-        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; badChanged(); }]);
+        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; badChanged(true); }]);
     } else if (corners().indexOf(sel) >= 0) {
       hint = 'Corner of the material';
       if (mat.pts.length > 4) acts.push(['Remove corner', function () {
@@ -4779,7 +4790,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (cancelled) { d.o.x = d.from.x; d.o.y = d.from.y; }
       if (d.more && !d.moved && !cancelled) { spot = null; draw(); openMenu(d.o, d.more.x, d.more.y); return; }
       if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
-      if (!d.part) { badChanged(); return; }
+      if (!d.part) { badChanged(true); return; }
       d.o.fixed = true; undoTo = null; if (!d.o.a) settle(d.o, d.from); parts = AF.inOrder(parts);
       if (nestWouldAllow(d.o)) { nested = true; $('nest').setAttribute('aria-checked', true); makeShape(); headline(); partsRow(); save(); message = 'Nest is on: that part sits in the hollow of another.'; }
       draw();

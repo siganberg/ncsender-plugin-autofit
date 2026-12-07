@@ -1639,12 +1639,15 @@ test('a better layout: the empty rectangle left over, and a search over base ang
   assert.equal(s.next(), null);
 });
 
-test('nest: the hull covers the pieces, so a bad area is never closer than the clearance by the real outline', () => {
+test('nest: the quick hull tests keep their slack, so a bad area is never closer than the clearance by the real outline', () => {
   const cut = (pts, z = -2) => ['G0 Z5', 'G0 X' + pts[0][0] + ' Y' + pts[0][1], 'G1 Z' + z + ' F300', ...pts.slice(1).map(([x, y], i) => 'G1 X' + x + ' Y' + y + (i === 0 ? ' F1500' : ''))];
   const k = 36, open = read(['G21 G90', 'T1 M6', ...cut(stickPoints.slice(0, k + 1)), ...cut(stickPoints.slice(k + 1).concat([stickPoints[0]])), 'G0 Z5', 'M30'].join('\n'));
   const f = AF.scaled(open, 1, false), shape = new AF.Shape([f.h], 6.35, 12.7, [f.nest]);
   assert.ok(f.nest, 'an open-stroke cut is nested');
-  for (let q = 0; q < 4; q++) shape.piecesOf(q).forEach(pc => pc.v.forEach(v => { for (let d = 0; d < 64; d++) assert.ok(v.x * Math.cos(d * Math.PI / 32) + v.y * Math.sin(d * Math.PI / 32) + pc.r <= shape.h[q][d] + 1e-6, `piece vertex past the hull at ${d}`); }));
+  // a piece may poke past the hull, and the shape knows by how much, so the quick hull tests are trusted only with that to spare
+  let poke = 0;
+  for (let q = 0; q < 4; q++) shape.piecesOf(q).forEach(pc => pc.v.forEach(v => { for (let d = 0; d < 64; d++) poke = Math.max(poke, v.x * Math.cos(d * Math.PI / 32) + v.y * Math.sin(d * Math.PI / 32) + pc.r - shape.h[q][d]); }));
+  assert.ok(shape.slack >= poke, `slack ${shape.slack} covers ${poke}`);
   const bad = [{ x: 200, y: 300, r: 12.7 }, { x: 560, y: 600, r: 12.7 }, { x: 150, y: 900, r: 12.7 }];
   const lay = AF.arrange({ shape, X: 700, Y: 1100, bad, keep: [], jobs: [{ type: 0, qty: 6, canRotate: true }], budget: 120 });
   assert.equal(lay.length, 6);
@@ -1668,4 +1671,25 @@ test('the angle search closes in on a good angle first and stops once something 
   let n = 0;
   while (flat.next()) n++;
   assert.ok(n >= 12, 'a board with nothing better is searched widely: ' + n);
+});
+
+test('review fixes 2: the search and the empty rectangle work for convex parts and with Nest off', () => {
+  const box = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG1 X100 Y0 F900\nX100 Y60\nX0 Y60\nX0 Y0\nG0 Z5\nM30'), f = AF.scaled(box, 1, false), tri = AF.scaled(read(triangle), 1, false);
+  for (const fit of [f, tri]) for (const nests of [[fit.nest], undefined]) {
+    const shape = new AF.Shape([fit.h], 3, 3, nests), s = AF.angleSearch({ shape, region: AF.rect(400, 300), bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 30 });
+    let r, n = 0;
+    while ((r = s.next()) && n < 40) { n++; assert.ok(Number.isFinite(r.empty)); }
+    assert.ok(n >= 5, 'it searched: ' + n);
+    assert.ok(AF.emptyArea(shape, AF.rect(400, 300), [], [{ x: 150, y: 150, q: 0 }]) > 0);
+  }
+});
+
+test('review fixes 2: with the hull as the only test, parts kept in place stay in place', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false);
+  const hullShape = new AF.Shape([f.h], 3, 3), fine = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const lay = AF.arrange({ shape: hullShape, X: 900, Y: 600, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 });
+  const b = new AF.Board(fine, 900, 600, [], lay);
+  lay.forEach(p => assert.ok(b.free(p.x, p.y, fine.vq(p), p), 'a part laid out by hulls is free by the real outlines'));
+  const kept = lay.map(p => ({ ...p, fixed: true })), again = AF.arrange({ shape: hullShape, fine, X: 900, Y: 600, bad: [], keep: kept, jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 });
+  kept.forEach((p, i) => assert.ok(again.some(q => Math.abs(q.x - p.x) < 1e-6 && Math.abs(q.y - p.y) < 1e-6 && q.q === p.q), `kept part ${i} stays`));
 });
