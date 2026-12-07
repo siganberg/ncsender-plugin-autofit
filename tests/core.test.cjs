@@ -1550,3 +1550,22 @@ test('nest: a part with many notches is packed by pieces that cover it, as fine 
   const f = AF.scaled(comb, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
   assert.ok(AF.arrange({ shape, X: 900, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 }).length >= 2);
 });
+
+test('nest: a bad area in a hollow of a part is clear of it, and on the part is not', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, false), nest = new AF.Shape([f.h], 2, 2, [f.nest]), hull = new AF.Shape([f.h], 2, 2);
+  const knot = (x, y, r = 3) => [{ x: 500 + x - l.cx, y: 500 + y - l.cy, r }];
+  const free = (shape, bad) => new AF.Board(shape, 1000, 1000, bad).free(500, 500, 0);
+  assert.ok(free(nest, knot(40, 40)), 'in the hollow of the L');
+  assert.ok(!free(hull, knot(40, 40)), 'the hull has no hollow');
+  assert.ok(!free(nest, knot(10, 10)), 'on the part');
+  assert.ok(!free(nest, knot(10, 40, 8)), 'too close to the arm');
+  // Layouts round knots stay legal, and a hollow can take the knot
+  const bad = [{ x: 150, y: 150, r: 5 }, { x: 40, y: 220, r: 4 }];
+  for (const shape of [nest, hull]) {
+    const lay = AF.arrange({ shape, X: 300, Y: 300, bad, keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 120 });
+    const b = new AF.Board(shape, 300, 300, bad, lay);
+    lay.forEach(q => assert.ok(b.free(q.x, q.y, shape.vq(q), q)));
+    shape.count = lay.length;
+  }
+  assert.ok(nest.count >= hull.count, nest.count + ' vs ' + hull.count);
+});

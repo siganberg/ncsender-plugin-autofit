@@ -1604,6 +1604,26 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       }
       return true;
     };
+    /**
+     * Is a point (dx, dy), from the middle of variant q, at least d from the part? With nested outlines this is measured
+     * to the part's pieces, so a bad area in a hollow of the part is clear of it. d counts the bit's width.
+     */
+    Shape.prototype.awayFrom = function (q, dx, dy, d) {
+      var A = this.piecesOf(q);
+      for (var i = 0; i < A.length; i++) {
+        var pc = A[i], V = pc.v;
+        if (Math.hypot(dx - pc.cx, dy - pc.cy) >= pc.rad + d) continue;
+        var inside = true, best = Infinity;
+        for (var j = 0; j < V.length; j++) {
+          var a = V[j], b = V[(j + 1) % V.length], ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey || 1e-12;
+          if (ex * (dy - a.y) - ey * (dx - a.x) < 0) inside = false;
+          var f = Math.max(0, Math.min(1, ((dx - a.x) * ex + (dy - a.y) * ey) / l2));
+          best = Math.min(best, Math.hypot(dx - a.x - f * ex, dy - a.y - f * ey));
+        }
+        if (inside || best - pc.r < d - 1e-6) return false;
+      }
+      return true;
+    };
     /** The outline of a variant, as the corners of the polygon its reach describes. */
     Shape.prototype.outlineOf = function (q) { return this.ol[q] || (this.ol[q] = outline(this.h[q])); };
     /**
@@ -1858,6 +1878,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       for (i = 0; i < this.bad.length; i++) {
         var b = this.bad[i], dx = b.x - x, dy = b.y - y, ok = false;
         for (k = 0; k < N && !ok; k++) ok = dx * UX[k] + dy * UY[k] - this.s.h[q][k] >= b.r + CLEAR;
+        if (!ok && this.s.pc && this.s.pc[q]) ok = this.s.awayFrom(q, dx, dy, b.r + CLEAR);
         if (!ok) return false;
       }
       var gx = Math.floor(x / this.size), gy = Math.floor(y / this.size);
@@ -2062,6 +2083,25 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       };
       var round = function (c, r) { block(c.x, c.y, function (q) { return s.h[q].map(function (_, k) { return r + s.h[q][(k + N / 2) % N]; }); }); };
       b.bad.forEach(function (c) { round(c, c.r + CLEAR); });
+      // Nested outlines: also every spot where a piece of a new part just touches a bad area, which may lie in a hollow of the part.
+      if (s.pc) b.bad.forEach(function (c) {
+        var ring = [], R = (c.r + CLEAR) / Math.cos(Math.PI / 24), i;
+        for (i = 0; i < 24; i++) ring.push({ x: R * Math.cos(i * TAU / 24), y: R * Math.sin(i * TAU / 24) });
+        var knot = makePiece(ring, 0);
+        qs.forEach(function (q) {
+          if (!s.pc[q]) return;
+          var l = lim[q];
+          s.piecesOf(q).forEach(function (pc) {
+            var k = makeKeep(pc, knot), n = k.nx.length;
+            for (var e = 0; e < n; e++) {
+              var f = (e + 1) % n, det = k.nx[e] * k.ny[f] - k.ny[e] * k.nx[f];
+              if (Math.abs(det) < 1e-9) continue;
+              var r1 = k.s[e] + pc.r, r2 = k.s[f] + pc.r, x = c.x + (r1 * k.ny[f] - k.ny[e] * r2) / det, y = c.y + (k.nx[e] * r2 - r1 * k.nx[f]) / det;
+              if (x >= l.x0 - 1e-6 && x <= l.x1 + 1e-6 && y >= l.y0 - 1e-6 && y <= l.y1 + 1e-6) spots[q].push([x, y]);
+            }
+          });
+        });
+      });
       (b.R.reflex || []).forEach(function (c) { round(c, s.edge); });
       b.list.forEach(part);
       // share: the types that take turns, so that each has as many as the others. One that does not fit even once is left out.
@@ -3071,6 +3111,14 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (!shape) return null;
     if (nested) return shape;
     return fine || (fine = new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, items.map(function (it) { return it.fit.nest; })));
+  }
+  /**
+   * A part dropped where it clears the others by their real outlines but would overlap by their hulls: Nest is off,
+   * and the layout would never have put it there. True when switching Nest on is what makes that placing legal.
+   */
+  function nestWouldAllow(p) {
+    if (nested || !shape || p.skip || !board().free(p.x, p.y, vqOf(p), p)) return false;
+    return !new AF.Board(shape, reg, 0, bad, parts).free(p.x, p.y, shape.vq(p), p);
   }
   /** The variant a part is in, for the shape its placing is judged by. */
   function vqOf(p) { return fineShape().vq(p); }
@@ -4370,7 +4418,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (d.more && !d.moved && !cancelled) { spot = null; draw(); openMenu(d.o, d.more.x, d.more.y); return; }
       if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
       if (!d.part) { arrange(); return; }
-      d.o.fixed = true; undoTo = null; if (!d.o.a) settle(d.o, d.from); parts = AF.inOrder(parts); draw();
+      d.o.fixed = true; undoTo = null; if (!d.o.a) settle(d.o, d.from); parts = AF.inOrder(parts);
+      if (nestWouldAllow(d.o)) { nested = true; $('nest').setAttribute('aria-checked', true); makeShape(); headline(); partsRow(); save(); message = 'Nest is on: that part sits in the hollow of another.'; }
+      draw();
     };
     // The wheel zooms in on the point under the pointer.
     svg.addEventListener('wheel', function (e) {
