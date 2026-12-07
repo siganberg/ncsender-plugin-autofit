@@ -291,7 +291,12 @@
   @media (orientation: portrait) and (min-width: 901px) {
     #af-root .af-mid { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
     #af-root .af-parts { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: stretch; border-right: 0; border-bottom: 1px solid var(--af-line); max-height: 55vh; }
-    #af-root .af-phead { flex: 0 0 250px; border-bottom: 0; border-right: 1px solid var(--af-line); }
+    #af-root .af-phead { flex: 0 0 250px; border-bottom: 0; border-right: 1px solid var(--af-line); align-content: flex-start; align-items: center; row-gap: 10px; }
+    /* The summary reads top to bottom: the count on its own line, then Clear and Add part, then the All row. */
+    #af-root .af-phead .af-ov { flex: 1 0 100%; }
+    #af-root .af-phead .af-ovl { flex-wrap: nowrap; white-space: nowrap; }
+    #af-root .af-phead .af-ovt { white-space: normal; }
+    #af-root .af-phead .af-add { margin-left: auto; }
     /* Cards of one width in a grid that fills the row; the area is as tall as the cards need, so all of them show. */
     #af-root .af-plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; align-content: start; overflow-x: hidden; overflow-y: auto; flex: 1 1 0; min-width: 0; }
     #af-root .af-plist .af-chip { min-width: 0; max-width: 440px; }
@@ -3336,8 +3341,13 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       pcs.forEach(function (pc) { a += Math.abs(area2(pc.v)) / 2; });
       return hull > 0 ? Math.min(1, a / hull) : 1;
     }
+    /** solidity() of one scaled program (its fit), without a layout shape: how much of its hull its outline fills. */
+    function solidOf(fit) {
+      if (!fit.nest) return 1;
+      return solidity(new Shape([fit.h], 0, 0, [fit.nest]), 0);
+    }
     function hullArea(shape, t) { return Math.abs(area2(shape.outlineOf(4 * t))) / 2; }
-    return { solidity: solidity, hullArea: hullArea, homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, emptyArea: emptyArea, angleSearch: angleSearch, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { solidity: solidity, solidOf: solidOf, hullArea: hullArea, homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, emptyArea: emptyArea, angleSearch: angleSearch, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -3409,7 +3419,17 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     items.forEach(function (it, t) { if (it.fill && !(it.extra | 0)) most = Math.max(most, layoutCount(t)); });
     items.forEach(function (it) { it.hold = false; if (it.fill && !(it.extra | 0)) it.base = most; });
   }
-  function makeShape() { shape = items.length ? new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, nested ? items.map(function (it) { return it.fit.nest; }) : undefined) : null; fine = null; plain = null; }
+  /**
+   * The outline a program is nested by. A solid one (its cut fills 70% of its hull or more: a disc, an ornament) has no
+   * hollow worth using, and nesting by its many pieces is several times slower and never held more parts, so it is laid
+   * out by its hull even with Nest on; only the programs with real hollows (an L, a comb) are nested.
+   */
+  function nestOf(it) {
+    if (!it.fit.nest) return null;
+    if (it.fit.solid === undefined) it.fit.solid = AF.solidOf(it.fit);
+    return it.fit.solid >= 0.7 ? null : it.fit.nest;
+  }
+  function makeShape() { shape = items.length ? new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, nested ? items.map(nestOf) : undefined) : null; fine = null; plain = null; }
   /** The shape the parts are laid out by with Nest off: their convex outlines. */
   function plainShape() {
     if (!shape || !nested) return shape;
@@ -3522,17 +3542,11 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     spot = null;
     reg = region();
     var info = {}, keep = parts.filter(function (p) { return p.fixed; }), js = jobs(), how = angles ? AF.arrangeAngles : AF.arrange;
-    // Parts that are solid (discs, ornaments with a bumpy edge) have no hollows worth nesting into: they are laid out by
-    // their hulls only: the nested layout is 2 to 5 times slower and, on the 19 laser ornaments tried (about 100 mm
-    // discs, solidity 0.77 to 1 with a 6.35 mm bit), never held more parts than the hulls (sometimes fewer).
-    var solid = !!shape && nested && !!shape.pc && items.every(function (it, t) { return AF.solidity(shape, t) >= 0.7; }), first = null;
-    if (solid) { var i0 = {}; first = { list: how({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: i0 }), info: i0 }; }
-    if (first) { parts = first.list; info = first.info; }
-    else parts = shape ? how({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info, extraAngles: angles && appliedDeg && appliedDeg.key === setupKey() ? [appliedDeg.deg] : undefined }) : [];
+    parts = shape ? how({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info, extraAngles: angles && appliedDeg && appliedDeg.key === setupKey() ? [appliedDeg.deg] : undefined }) : [];
     // Nest tries to put parts in each other's hollows. Parts that are round, or nearly, with a bumpy edge have
     // hollows too small to use, and laying them out by their convex outlines (as with Nest off) may get more on the
     // material; that layout is just as valid with Nest on, so the one with more parts is used.
-    if (shape && nested && shape.pc && !first) {
+    if (shape && nested && shape.pc) {
       var info2 = {}, alt = how({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info2 });
       if (alt.length > parts.length) { parts = alt; info = info2; }
     }
@@ -3682,7 +3696,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         bar(true);
       }
     };
-    var spec = { h: items.map(function (it) { return it.fit.h; }), nests: nested ? items.map(function (it) { return it.fit.nest; }) : undefined, gap: gap, edge: edge, bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }),
+    var spec = { h: items.map(function (it) { return it.fit.h; }), nests: nested ? items.map(nestOf) : undefined, gap: gap, edge: edge, bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }),
       region: mat.kind === 'circle' ? { kind: 'circle', d: mat.d } : { kind: 'rect', x: mat.x, y: mat.y }, jobs: jobs() };
     w.postMessage(spec);
   }
