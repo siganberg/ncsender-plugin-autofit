@@ -212,6 +212,10 @@
   #af-root .af-qty input { padding: 5px 2px; font-weight: 600; }
   #af-root .af-chip .af-size { width: 94px; padding: 0 2px 0 4px; }
   #af-root .af-chip .af-size input { padding: 5px 2px; font-weight: 600; }
+  #af-root .af-chip .af-size input { cursor: ew-resize; touch-action: pan-y; }
+  #af-root .af-chip .af-size input:focus { cursor: text; }
+  #af-root .af-chip .af-size.af-scrub { border-color: var(--color-accent); }
+  body.af-scrubbing, body.af-scrubbing * { user-select: none !important; cursor: ew-resize !important; }
   #af-root .af-chip .af-size.af-changed { border-color: var(--af-c, var(--color-accent)); }
   #af-root .af-chip .af-size.af-off { opacity: 0.4; }
   /* Up and down for the size: a click is 1 per cent, with Shift 0.1. */
@@ -4535,7 +4539,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       chip.innerHTML = '<div class="af-r1"><i class="af-tag"></i><span class="af-pn"></span><span class="af-got" aria-live="polite"></span><button type="button" class="af-x">✕</button></div>' +
         '<div class="af-r2"><span class="af-qty"><button type="button" aria-label="One fewer">−</button>' +
         '<label class="af-num"><input type="number" min="0" max="' + AF.MAX_PARTS + '" step="1" inputmode="numeric"></label><button type="button" aria-label="One more">+</button></span>' +
-        '<div class="af-num af-size" title="Size of the part. The toolpath is made bigger or smaller; the bit stays as it is."><input type="number" min="' + SCALE_MIN + '" max="' + SCALE_MAX + '" step="1" inputmode="decimal">%' +
+        '<div class="af-num af-size" title="Size of the part. The toolpath is made bigger or smaller; the bit stays as it is. Type a number, or hold the number and drag sideways like a slider (Shift: finer)."><input type="number" min="' + SCALE_MIN + '" max="' + SCALE_MAX + '" step="1" inputmode="decimal">%' +
         '<span class="af-arrows"><button type="button" class="af-up" aria-label="Bigger" tabindex="-1">▲</button><button type="button" class="af-dn" aria-label="Smaller" tabindex="-1">▼</button></span></div>' +
         '<button type="button" class="af-switch" role="switch">Fill<i></i></button></div>';
       pick('.af-tag').textContent = letter(t);
@@ -4581,6 +4585,34 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       sizeIn.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') sizeIn.blur();
         else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); nudge((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 0.1 : 1)); }
+      });
+      // Hold and drag sideways on the number, like a slider handle: right is bigger, left smaller, 1 per cent for every 4 px
+      // (with Shift, a tenth of that). A click without a drag still puts the cursor in the field to type.
+      sizeIn.addEventListener('dragstart', function (e) { e.preventDefault(); });
+      sizeIn.addEventListener('pointerdown', function (e) {
+        if (sizeIn.disabled || e.button > 0) return;
+        var x0 = e.clientX, last = e.clientX, acc = shown(), live = false, id = e.pointerId, had = document.activeElement === sizeIn;
+        if (!had) e.preventDefault(); // no text selection or text drag starts; a click without a drag focuses the field when the pointer goes up
+        var move = function (m) {
+          var dx = m.clientX - x0;
+          if (!live) {
+            if (Math.abs(dx) < 5) return;
+            live = true; last = x0; sizeIn.blur(); // the first 5 px count too try { sizeIn.setPointerCapture(id); } catch (x) {}
+            size.classList.add('af-scrub'); document.body.classList.add('af-scrubbing');
+            var sel_ = window.getSelection && window.getSelection(); if (sel_) sel_.removeAllRanges();
+          }
+          acc += (m.clientX - last) / 4 * (m.shiftKey ? 0.1 : 1); last = m.clientX; // moved by the pointer's own steps, so Shift can come and go mid-drag
+          var v = m.shiftKey ? Math.round(acc * 10) / 10 : Math.round(acc);
+          v = Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.round(v * 100) / 100));
+          if (v !== shown()) { resized(v); sizeIn.value = shown(); }
+          m.preventDefault();
+        };
+        var up = function () {
+          document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', up, true);
+          size.classList.remove('af-scrub'); document.body.classList.remove('af-scrubbing');
+          if (live) sizeIn.value = shown(); else if (!had) sizeIn.focus();
+        };
+        document.addEventListener('pointermove', move, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true); // on the document: the pointer leaves the small field while dragging
       });
       size.querySelector('.af-up').onclick = function (e) { nudge(e.shiftKey ? 0.1 : 1); };
       size.querySelector('.af-dn').onclick = function (e) { nudge(e.shiftKey ? -0.1 : -1); };
