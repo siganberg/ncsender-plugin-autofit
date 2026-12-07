@@ -929,14 +929,17 @@ test('the layout is written into the program and read back as it was, omitted pa
 // ---------------------------------------------------------------- several parts on Fill, and a count of 0
 
 const fills = qty => many.map((p, type) => ({ type, qty: qty[type], canRotate: p.canRotate }));
+/** Parts on Fill share the room as evenly as it goes: the last round, which not all of them may finish, stays. */
+const even = ns => Math.max(...ns) - Math.min(...ns) <= 1;
 
-test('fill: parts that are all on Fill get the same number each', () => {
+test('fill: parts that are all on Fill share the room as evenly as it goes, and each is asked for the round they share', () => {
   for (const which of [[0, 1], [0, 2], [1, 2], [0, 1, 2]]) {
-    const qty = [0, 0, 0].map((_, t) => which.includes(t) ? Infinity : 0);
-    const l = AF.arrange({ shape: manyShape(), X: 600, Y: 400, bad: [], keep: [], jobs: fills(qty), budget: 80 });
+    const qty = [0, 0, 0].map((_, t) => which.includes(t) ? Infinity : 0), info = {};
+    const l = AF.arrange({ shape: manyShape(), X: 600, Y: 400, bad: [], keep: [], jobs: fills(qty), budget: 80, info });
     const n = which.map(t => count(l, t));
-    assert.ok(n[0] > 0, `${which}: nothing placed`);
-    n.forEach(c => assert.equal(c, n[0], `${which}: ${n.join('/')}`));
+    assert.ok(Math.min(...n) > 0, `${which}: nothing placed`);
+    assert.ok(even(n), `${which}: ${n.join('/')}`);
+    which.forEach(t => assert.equal(info.base[t], Math.max(...n), `${which}: asked for ${info.base[t]}`));
     for (const t of [0, 1, 2]) if (!which.includes(t)) assert.equal(count(l, t), 0);
   }
 });
@@ -944,7 +947,7 @@ test('fill: parts that are all on Fill get the same number each', () => {
 test('fill: counted parts are placed first and the parts on Fill share what is left', () => {
   const l = AF.arrange({ shape: manyShape(), X: 600, Y: 400, bad: [], keep: [], jobs: fills([4, Infinity, Infinity]), budget: 80 });
   assert.equal(count(l, 0), 4);
-  assert.ok(count(l, 1) > 0 && count(l, 1) === count(l, 2), `${count(l, 1)} and ${count(l, 2)}`);
+  assert.ok(count(l, 1) > 0 && even([count(l, 1), count(l, 2)]), `${count(l, 1)} and ${count(l, 2)}`);
   const progs = many.map(p => ({ h: p.h })), outs = l.map(c => outlineOf(c, progs));
   for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) assert.ok(separation(outs[i], outs[j]) >= 3 - 0.001, `parts ${i} and ${j}`);
 });
@@ -957,7 +960,7 @@ test('fill: a part that does not fit even once is left out, and the others carry
   const alone = run([job(0, 0), job(1, 0), job(2, Infinity)]).length, shared = run([job(0, Infinity), job(1, Infinity), job(2, Infinity)]);
   assert.ok(alone > 0);
   assert.equal(count(shared, 1), 0, 'the bar is left out');
-  assert.ok(count(shared, 0) > 0 && count(shared, 0) === count(shared, 2), `${count(shared, 0)} and ${count(shared, 2)}`);
+  assert.ok(count(shared, 0) > 0 && even([count(shared, 0), count(shared, 2)]), `${count(shared, 0)} and ${count(shared, 2)}`);
 });
 
 test('fill: one part on Fill is the same as it always was', () => {
@@ -1013,18 +1016,19 @@ test('a lower count is the same layout on a board with a bad area, and with nest
   for (const qty of [mostN.length - 1, mostN.length - 5, 4]) assert.ok(within(runN(qty), mostN), `nested: ${qty}`);
 });
 
-test('several parts: the counted ones are cut out of the layout of all of them on Fill', () => {
+test('several parts: the counted ones are cut out of the layout of all of them on Fill, unless the part on Fill gets more laid round them', () => {
   const shape = manyShape(), run = qty => AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills(qty), budget: 80 });
-  const most = run([Infinity, Infinity, Infinity]), k = count(most, 0);
-  assert.ok(k > 1 && count(most, 1) === k && count(most, 2) === k, `${count(most, 0)}/${count(most, 1)}/${count(most, 2)}`);
+  const most = run([Infinity, Infinity, Infinity]), k = count(most, 0), n = [0, 1, 2].map(t => count(most, t));
+  assert.ok(k > 1 && even(n), n.join('/'));
   const l = run([k, 1, Infinity]);
   assert.equal(count(l, 0), k);
   assert.equal(count(l, 1), 1);
-  assert.ok(count(l, 2) >= k, 'the part on Fill keeps its parts');
-  // the counted parts stand on places of that layout, and the part on Fill has not lost any of its own
+  assert.ok(count(l, 2) >= count(most, 2), 'the part on Fill keeps its parts');
+  // the counted parts stand on places of that layout, and the part on Fill has not lost any of its own; or, laid out
+  // round the counted parts, the part on Fill got more than that
   const place = (p, of) => of.some(o => Math.abs(o.x - p.x) < 1e-6 && Math.abs(o.y - p.y) < 1e-6);
-  assert.ok(l.filter(p => p.q >> 2 < 2).every(p => place(p, most)), 'the counted parts are on places of the layout');
-  assert.ok(most.filter(p => p.q >> 2 === 2).every(p => l.some(o => same(p, o))), 'the parts on Fill have not moved');
+  if (l.filter(p => p.q >> 2 < 2).every(p => place(p, most))) assert.ok(most.filter(p => p.q >> 2 === 2).every(p => l.some(o => same(p, o))), 'the parts on Fill have not moved');
+  else assert.ok(count(l, 2) > count(most, 2), `laid out afresh for no more of the part on Fill: ${count(l, 2)}`);
   // a part set to 0 is not in the layout it is cut out of: the others fill the room it would have had
   const without = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills([0, 3, Infinity]), budget: 80 });
   assert.equal(count(without, 0), 0);
@@ -1061,7 +1065,7 @@ test('more of a part than the layout of the most holds: the counted part is laid
   const shape = manyShape(), most = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills([Infinity, Infinity, Infinity]), budget: 80 }), k = count(most, 0);
   const l = AF.arrange({ shape, X: 600, Y: 400, bad: [], keep: [], jobs: fills([k + 3, Infinity, Infinity]), budget: 80 });
   assert.equal(count(l, 0), k + 3);
-  assert.ok(count(l, 1) > 0 && count(l, 1) === count(l, 2));
+  assert.ok(count(l, 1) > 0 && even([count(l, 1), count(l, 2)]), `${count(l, 1)} and ${count(l, 2)}`);
 });
 
 test('parts the operator placed stay, and removed ones count towards the number asked for', () => {
@@ -1182,7 +1186,7 @@ test('nest: different parts nest in each other, and the G-code is the same as wi
 test('nest: a nested outline and one that is not can be mixed, and parts on Fill share', () => {
   const l = read(outline(L)), box = read(outline(BOX)), progs = [l, box];
   const list = nestedBoard(progs, true, 0, 300, 200);
-  assert.equal(count(list, 0), count(list, 1));
+  assert.ok(even([count(list, 0), count(list, 1)]), `${count(list, 0)} and ${count(list, 1)}`);
   assert.ok(list.length > 8);
   const fits = progs.map(p => AF.scaled(p, 1, true)), shape = new AF.Shape(fits.map(f => f.h), 0, 3, fits.map(f => f.nest));
   const b = new AF.Board(shape, 300, 200, [], list);
@@ -1292,17 +1296,23 @@ test('free turn: a turned part is checked against the real outlines, and a part 
   assert.deepEqual(AF.clashes(fine, R, [], parts), [false, false], 'in the corner of the other one');
   assert.deepEqual(AF.clashes(hull, R, [], parts), [true, true], 'by their hulls they overlap');
   assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0, a: 0.1 }]), [true, true], 'on top of each other');
-  // only the parts that were turned by hand are looked at, and the ones they overlap
-  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0 }]), [false, false]);
+  // every part is looked at, turned by hand or not, and the ones it overlaps
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0 }]), [true, true]);
   assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0, a: 1 }, { x: 200, y: 100, q: 0 }]), [true, true, false]);
+  // a quarter turn, with no angle of its own, on top of another part
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 1 }, { x: 200, y: 100, q: 0 }]), [true, true, false]);
   // omitted parts are not cut, so they are not in the way
   assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0, skip: true }, { x: 70, y: 70, q: 0, a: 1 }]), [false, false]);
   // the edge of the material, and a bad area
   assert.deepEqual(AF.clashes(fine, R, [], [{ x: 5, y: 100, q: 0, a: 20 }]), [true]);
   assert.deepEqual(AF.clashes(fine, R, [], [{ x: 150, y: 100, q: 0, a: 20 }]), [false]);
   assert.deepEqual(AF.clashes(fine, R, [{ x: 150, y: 100, r: 20 }], [{ x: 150, y: 100, q: 0, a: 20 }]), [true]);
-  // nothing turned by hand: nothing to say
-  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 70, y: 70, q: 0 }]), [false, false]);
+  // not turned at all: over the edge, on a bad area, or clear
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 5, y: 100, q: 0 }]), [true]);
+  assert.deepEqual(AF.clashes(fine, R, [{ x: 150, y: 100, r: 20 }], [{ x: 150, y: 100, q: 2 }]), [true]);
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0 }, { x: 200, y: 100, q: 1 }]), [false, false]);
+  // nothing to cut: nothing to say
+  assert.deepEqual(AF.clashes(fine, R, [], [{ x: 60, y: 60, q: 0, skip: true }, { x: 70, y: 70, q: 0, skip: true }]), [false, false]);
 });
 
 test('free turn: parts the operator turned stay where they are when the rest is laid out again', () => {
@@ -1353,35 +1363,40 @@ const withExtra = (extra, { X = 640, Y = 400, keep = [], base } = {}) => {
 const at3 = c => [c.x.toFixed(3), c.y.toFixed(3), c.q].join();
 const clear3 = l => { const progs = many.map(p => ({ h: p.h })), outs = l.map(c => outlineOf(c, progs)); for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) assert.ok(separation(outs[i], outs[j]) >= 3 - 0.001, `parts ${i} and ${j}`); };
 
-test('extra: one fewer of a part on Fill takes one away and the rest stay where they are', () => {
-  const equal = withExtra([0, 0, 0]), n = equal.n[0];
-  assert.deepEqual(equal.n, [n, n, n]);
-  assert.deepEqual(equal.info.base, { 0: n, 1: n, 2: n }, 'what fits equally is told');
+test('extra: one fewer of a part on Fill takes one away, and the rest stay where they are', () => {
+  const equal = withExtra([0, 0, 0]), b = Math.max(...equal.n);
+  assert.ok(even(equal.n), equal.n.join('/'));
+  assert.deepEqual(equal.info.base, { 0: b, 1: b, 2: b }, 'each is asked for the round they share');
   const less = withExtra([-1, 0, -2]);
-  assert.deepEqual(less.n, [n - 1, n, n - 2]);
-  assert.deepEqual(less.info.base, { 0: n, 1: n, 2: n }, 'the number that fits does not change with the extra ones');
+  assert.equal(less.n[0], Math.min(equal.n[0], b - 1));
+  assert.equal(less.n[2], Math.min(equal.n[2], b - 2));
+  assert.deepEqual(less.info.base, { 0: b, 1: b, 2: b }, 'the round does not change with the extra ones');
+  // the others stay where they were; one that was a part short may take the room that came free
+  assert.ok(less.n[1] >= equal.n[1] && less.n[1] <= b);
   const was = new Set(equal.l.map(at3));
-  less.l.forEach(c => assert.ok(was.has(at3(c)), 'a part moved: ' + at3(c)));
+  less.l.forEach(c => assert.ok(was.has(at3(c)) || (c.q >> 2 === 1 && equal.n[1] < b), 'a part moved: ' + at3(c)));
+  clear3(less.l);
   // never below none
-  assert.deepEqual(withExtra([-99, 0, 0]).n, [0, n, n]);
+  assert.equal(withExtra([-99, 0, 0]).n[0], 0);
 });
 
-test('extra: more of a part on Fill than fit equally go in the room that is left, and never on another part', () => {
-  const equal = withExtra([0, 0, 0]), n = equal.n[0];
+test('extra: more of a part on Fill than its share go in the room that is left, and never on another part', () => {
+  const equal = withExtra([0, 0, 0]), b = Math.max(...equal.n);
   const more = withExtra([0, 1, 0]);
-  assert.deepEqual(more.n, [n, n + 1, n], 'a tag more fits at the side');
-  assert.deepEqual(more.info.base, { 0: n, 1: n, 2: n });
+  // Fill has used the room already, so one more fits only where Fill could not put one
+  assert.ok(more.n[1] >= equal.n[1] && more.n[0] === equal.n[0] && more.n[2] === equal.n[2], more.n.join('/') + ' against ' + equal.n.join('/'));
+  assert.deepEqual(more.info.base, { 0: b, 1: b, 2: b });
   const was = new Set(more.l.map(at3));
   equal.l.forEach(c => assert.ok(was.has(at3(c)), 'a part of the equal layout moved: ' + at3(c)));
   clear3(more.l);
   // no room for the big round one: it is left out, and what is asked for is still known
   const none = withExtra([2, 0, 0]);
-  assert.deepEqual(none.n, [n, n, n]);
-  assert.deepEqual(none.info.base, { 0: n, 1: n, 2: n });
+  assert.deepEqual(none.n, equal.n);
+  assert.deepEqual(none.info.base, { 0: b, 1: b, 2: b });
   // one part less of one and one more of another: the room that came free is used
   const swap = withExtra([-1, 0, 0]).l, room = withExtra([-1, 2, 0]);
-  assert.equal(count(swap, 0), n - 1);
-  assert.ok(room.n[1] >= n + 1 && room.n[0] === n - 1, room.n.join('/'));
+  assert.equal(count(swap, 0), Math.min(equal.n[0], b - 1));
+  assert.ok(room.n[1] >= equal.n[1] + 1 && room.n[0] === Math.min(equal.n[0], b - 1), room.n.join('/'));
   clear3(room.l);
 });
 
@@ -1429,4 +1444,20 @@ test('extra: the number that fit and the extra ones are written into the layout 
   const counted = AF.readLayout(AF.generate(progs, l, ['a', 'b'], -5, true, undefined, false, { ...meta, fill: [false, true] }));
   assert.deepEqual(counted.programs[0], { qty: 1, fill: false, scale: 100 });
   assert.equal(AF.readLayout(g.replace(/ extra 2/, ' extra x')).programs[0].extra, undefined);
+});
+
+test('fill: a part put on Fill with the layout kept shares the room with the others on Fill, and the counted parts stay', () => {
+  const job = (fill2) => [{ type: 0, qty: 1, canRotate: true }, { type: 1, qty: Infinity, canRotate: true, extra: 0 }, { type: 2, qty: fill2 ? Infinity : 1, canRotate: true, extra: 0 }];
+  const first = AF.arrange({ shape: manyShape(), X: 640, Y: 400, bad: [], keep: [], jobs: job(false), budget: 80 });
+  assert.equal(count(first, 2), 1);
+  assert.ok(count(first, 1) > 10, 'the tag takes the room that is left');
+  first.forEach(c => { c.fixed = true; });
+  // As the card does it with Auto-arrange off: the counted part is kept, the parts of the programs on Fill are let go.
+  const keep = first.filter(c => c.q >> 2 === 0);
+  const then = AF.arrange({ shape: manyShape(), X: 640, Y: 400, bad: [], keep, jobs: job(true), budget: 80 });
+  assert.equal(count(then, 0), 1);
+  assert.ok(keep.every(c => then.includes(c)), 'the counted part stays where it was');
+  assert.ok(even([count(then, 1), count(then, 2)]), `as evenly as it goes: ${count(then, 1)} and ${count(then, 2)}`);
+  assert.ok(count(then, 2) > 1, 'the part put on Fill got its share');
+  clear3(then);
 });

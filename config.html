@@ -113,6 +113,11 @@
   }
   #af-root .af-bar p { flex: 1 1 160px; color: var(--color-text-secondary); font-size: 14px; }
   #af-root .af-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+  /* The angle of the selected part, to read while it is turned and to type a new one. */
+  #af-root .af-angle { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--color-text-secondary); }
+  #af-root .af-angle[hidden] { display: none; }
+  #af-root .af-angle .af-num { width: 104px; }
+  #af-root .af-turn .af-deg { font-size: 13px; font-weight: 700; paint-order: stroke; stroke: var(--color-surface); stroke-width: 4px; stroke-linejoin: round; }
   #af-root .af-side {
     border-left: 1px solid var(--af-line); padding: 16px 20px; display: flex; flex-direction: column; gap: 14px;
     min-height: 0; overflow-x: hidden; overflow-y: auto;
@@ -238,6 +243,15 @@
   #af-root .af-file.af-here { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
   #af-root .af-picknote { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px 16px; border-top: 1px solid var(--af-line); font-size: 13px; color: var(--color-text-secondary); }
   #af-root .af-picknote [data-bad] { color: #d64545; }
+  #af-root .af-picknote .af-openlay { margin-left: 8px; min-height: 30px; padding: 2px 14px; }
+  #af-root .af-savebar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--af-line); }
+  #af-root .af-savebar[hidden] { display: none; }
+  #af-root .af-savebar > span { font-weight: 600; }
+  #af-root .af-savebar .af-num { flex: 1 1 auto; width: auto; }
+  #af-root .af-savebar .af-num input { text-align: left; padding: 10px 4px; }
+  #af-root #af-savego { background: var(--color-accent); border-color: var(--color-accent); color: #fff; padding: 9px 28px; }
+  #af-root .af-file b small { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--color-text-secondary); }
+  #af-root .af-group { padding: 12px 8px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-secondary); }
   #af-root .af-nothing { padding: 28px 12px; text-align: center; color: var(--color-text-secondary); }
   @media (max-width: 900px) {
     #af-root { height: auto; min-height: 100vh; overflow-y: auto; }
@@ -725,7 +739,8 @@
       var all = [], sum = 0;
       pieces.forEach(function (pc) { sum += area2(pc.p) / 2; Array.prototype.push.apply(all, pc.p); });
       var hull = hullPoly(all);
-      if (sum >= 0.985 * area2(hull) / 2) { why.r = 'convex'; return null; }
+      // Hollows of less than 3% of the outline (a round part with a bumpy edge) are too small to put anything in.
+      if (sum >= 0.97 * area2(hull) / 2) { why.r = 'convex'; return null; }
       return { pieces: pieces, outer: outer };
     }
 
@@ -1430,7 +1445,7 @@
       var order = jobs.map(function (_, i) { return i; }).sort(function (a, b) {
         return (jobs[a].qty === Infinity) - (jobs[b].qty === Infinity) || area[b] - area[a] || a - b;
       });
-      // Several parts on Fill share what is left, the same number of each.
+      // Several parts on Fill share what is left, as evenly as it goes.
       var fills = order.filter(function (i) { return jobs[i].qty === Infinity; }), even = fills.length > 1;
       order.forEach(function (i) {
         if (even && jobs[i].qty === Infinity) return;
@@ -1576,19 +1591,28 @@
       live.forEach(function (j) { rot[j.type] = j.canRotate; });
       top = cutBack(o, R, kept, top, drop, rot);
       var placed = kept.concat(top);
-      // Room that came free may be enough for one more of each part on Fill.
-      if (fills.length && dropped >= fills.length && placed.length < MAX_PARTS) {
+      // Room that came free may be enough for more of the parts on Fill.
+      if (fills.length && dropped > 0 && placed.length < MAX_PARTS) {
         placed.forEach(function (p) { p.lock = true; });
         var more = fills.length > 1 ? fillEvenly(o, R, shape, placed, fills) : fillWith(o, R, shape, placed, fills[0], Infinity, outlineArea(shape.h[4 * fills[0].type]));
         placed = placed.concat(more);
         placed.forEach(function (p) { delete p.lock; });
       }
+      // The places the counted parts leave in that layout may not suit the parts on Fill (a hole left by a smaller part
+      // is too small for a larger one). Laid out round the counted parts instead, they may get more of the room: then
+      // that is the layout.
+      if (fills.length && counted.length) {
+        var onFill = function (ps) { return ps.filter(function (p) { return fills.some(function (j) { return j.type === p.q >> 2; }); }).length; };
+        var direct = arrangeJobs(o, jobs);
+        if (onFill(direct) > onFill(placed)) return direct;
+      }
       return inOrder(placed);
     }
 
     /**
-     * arrange, and then the parts on Fill that were asked for more or fewer than fit equally: job.extra of them on top of
-     * the number that fits (below it when it is negative). What fits equally is the layout above, unchanged, so an extra
+     * arrange, and then the parts on Fill that were asked for more or fewer than their share: job.extra of them on top of
+     * the share (below it when it is negative), the share being as many as the part on Fill that got the most (see
+     * fillEvenly). The shares are the layout above, unchanged, so an extra
      * never moves what is there: fewer take away the parts that would be cut last, more are put one at a time, in the
      * room that is left, a round of the types in order. That number, for each type on Fill, is told in o.info.base. A
      * layout that is made again with all its parts kept (Auto-arrange off) is told what fit before, job.base, so that an
@@ -1599,16 +1623,24 @@
       if (o.info) o.info.base = {};
       if (!fills.length || !o.shape) return placed;
       var shape = o.shape, R = o.region || rect(o.X, o.Y), keep = o.keep || [], typeOf = function (t) { return function (p) { return p.q >> 2 === t; }; };
-      var far = function (p) { return Math.hypot(p.x - R.x0, p.y - R.y0); }, need = [];
+      var far = function (p) { return Math.hypot(p.x - R.x0, p.y - R.y0); }, need = [], freed = false;
+      // Every part on Fill is asked for as many as the one that got the most: the round they share. One that got one
+      // fewer, the room being used up, is that one short.
+      var most = 0;
+      fills.forEach(function (j) { most = Math.max(most, placed.filter(typeOf(j.type)).length); });
       fills.forEach(function (j) {
         var all = placed.filter(typeOf(j.type)), mine = all.filter(function (p) { return keep.indexOf(p) >= 0; }).length;
-        var base = j.base !== undefined && mine > 0 ? Math.max(0, j.base | 0) + all.length - mine : all.length, goal = Math.max(0, Math.min(MAX_PARTS, base + (j.extra | 0)));
+        var base = j.base !== undefined && mine > 0 ? Math.max(0, j.base | 0) + all.length - mine : most, goal = Math.max(0, Math.min(MAX_PARTS, base + (j.extra | 0)));
         if (o.info) o.info.base[j.type] = base;
         if (all.length > goal) {
           var out = all.filter(function (p) { return keep.indexOf(p) < 0; }).sort(function (a, b) { return far(b) - far(a) || b.y - a.y || b.x - a.x; }).slice(0, all.length - goal);
           placed = placed.filter(function (p) { return out.indexOf(p) < 0; });
-        } else if (all.length < goal) need.push({ job: j, left: goal - all.length, area: outlineArea(shape.h[4 * j.type]) });
+          freed = freed || out.length > 0;
+        } else if (all.length < goal) need.push({ job: j, left: goal - all.length, area: outlineArea(shape.h[4 * j.type]), extra: (j.extra | 0) > 0 });
       });
+      // One short of its share, the room being used up, is only looked at again when another gave room back (or when
+      // more than the share is asked for): the share was already looked for.
+      need = need.filter(function (n) { return n.extra || freed; });
       if (!need.length) return placed;
       // One at a time, a round of the types in order: asking for one more never changes the ones before it.
       var ox = Object.create(o), until = Date.now() + 3000, again = true;
@@ -1627,9 +1659,10 @@
     }
 
     /**
-     * Parts that share the room that is left, the same number of each. They are put down one at a time,
-     * each time one of the types that has the fewest so far, and the last unfinished round is taken back.
-     * A type that does not fit even once is left out and the others carry on.
+     * Parts that share the room that is left, as evenly as it goes. They are put down one at a time, each time one
+     * of the types that has the fewest so far, until none fits any more: the last round, which not all of them may
+     * have finished, stays, so no room that one more would fit in is left empty. A type that does not fit even once is
+     * left out and the others carry on.
      */
     function fillEvenly(o, R, shape, there, group) {
       var types = group.map(function (j) { return j.type; }), all = [];
@@ -1638,21 +1671,15 @@
         (!j.canRotate || shape.roundOf[j.type] ? [base] : [base, base + 1, base + 2, base + 3]).forEach(function (q) { all.push(q); });
       });
       var seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
-      var until = Date.now() + (o.budget || 250), stale = 0, won = null;
-      for (var t = 0; t < 400 && (t === 0 || (stale < 60 && Date.now() < until)); t++) {
+      // At least the first 24 tries, whatever the speed of the computer (within 1.5 seconds), so that the layout found
+      // is the same on a slow one; then as many more as the time allows.
+      var until = Date.now() + (o.budget || 250), hard = Date.now() + 1500, stale = 0, won = null;
+      for (var t = 0; t < 400 && (t === 0 || (t < 24 && Date.now() < hard) || (stale < 60 && Date.now() < until)); t++) {
         var b = new Board(shape, R, 0, o.bad, there), w = t % 3;
         b.cap = MAX_PARTS;
         if (shape.pc) b.stop = Date.now() + 1500;
         nest(b, all, { sx: t >= 24 && t & 4 ? -1 : 1, sy: t >= 12 && t & 8 ? -1 : 1, wx: w === 1 ? 0.15 : 1, wy: w === 0 ? 0.15 : 1, wm: t & 16 ? 2 : 0, mix: t < 12 ? 0 : 0.2 + 0.8 * rnd() }, rnd, types);
-        // Back to equal numbers: the parts of the last round that no other type matched are taken off again.
-        var live = b.live || [], count = {};
-        live.forEach(function (u) { count[u] = 0; });
-        b.list.forEach(function (p) { if (count[p.q >> 2] !== undefined) count[p.q >> 2]++; });
-        var each = live.length ? Math.min.apply(null, live.map(function (u) { return count[u]; })) : 0;
-        for (var i = b.list.length - 1; i >= 0; i--) {
-          var p = b.list[i], u = p.q >> 2;
-          if (count[u] !== undefined && count[u] > each && there.indexOf(p) < 0) { b.remove(p); count[u]--; }
-        }
+        // The last round, which not every type finished, stays: the room it took would be left empty otherwise.
         b.n = t;
         if (!won || b.list.length > won.list.length || (b.list.length === won.list.length && b.waste() < won.waste() - 0.002)) { won = b; stale = 0; } else stale++;
       }
@@ -2113,7 +2140,7 @@
         else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; }
         else if (w[0] === 'program' && Number(w[1]) === lay.programs.length && good(kv.qty, kv.scale)) lay.programs.push((function () {
           var pr = { qty: Math.max(0, Math.round(kv.qty)), fill: kv.fill === 1, scale: kv.scale };
-          // On Fill, more or fewer than fit equally: how many fit, and how many more (or fewer, below 0)
+          // On Fill, more or fewer than the share: the share, and how many more (or fewer, below 0)
           if (pr.fill && good(kv.extra) && Math.round(kv.extra)) { pr.extra = Math.round(kv.extra); pr.fit = good(kv.fit) && kv.fit > 0 ? Math.round(kv.fit) : 0; }
           return pr;
         })());
@@ -2195,17 +2222,18 @@
     }
 
     /**
-     * Which parts are in the way of something, for the parts the operator turned by hand: a part that is not on the
-     * material, in a bad area or inside another part is true, and so is the part it overlaps. shape should hold the real
-     * outlines (see arrange), so that parts that lie in each other's hollows are not in the way. Omitted parts are not
-     * cut, so they are never in the way. One entry for each part, in the order of parts.
+     * Which parts are in the way of something: a part that is not on the material, in a bad area or inside another part
+     * is true, and so is the part it overlaps. Every part is looked at, turned by hand to any angle, to a quarter turn or
+     * not at all, and wherever it was put. shape should hold the real outlines (see arrange), so that parts that lie in
+     * each other's hollows are not in the way. Omitted parts are not cut, so they are never in the way. One entry for each
+     * part, in the order of parts.
      */
     function clashes(shape, R, bad, parts) {
       var out = parts.map(function () { return false; }), live = parts.filter(function (p) { return !p.skip; });
-      if (!live.some(function (p) { return p.a; })) return out;
+      if (!live.length) return out;
       var b = new Board(shape, R, 0, bad, live);
       parts.forEach(function (p, i) {
-        if (p.skip || !p.a) return;
+        if (p.skip) return;
         var v = shape.vq(p);
         if (b.free(p.x, p.y, v, p)) return;
         out[i] = true;
@@ -2242,7 +2270,7 @@
   }
 
   // The programs being cut, each { source: { name, file, content }, prog, drawing, qty, fill }. A part's q says which: q >> 2.
-  var items = [], origin, toolList = [], shape, fine = null, clash = [], warned = '', parts = [], bad = [], sel = null, picks = [], pickMode = false, drag = null, target = null, spot = null, view = { k: 1, ox: 0, oy: 0 };
+  var items = [], origin, toolList = [], shape, fine = null, plain = null, clash = [], warned = '', redNote = '', parts = [], bad = [], sel = null, picks = [], pickMode = false, drag = null, target = null, spot = null, view = { k: 1, ox: 0, oy: 0 };
   // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
   var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
   // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
@@ -2250,7 +2278,7 @@
   // Auto-arrange. On: a count, a size or the material that changes lays the parts out again. Off: the layout stays as it is, and moving, turning or
   // omitting a part changes only that part. undoTo is the layout before the last time everything was laid out afresh; restored, a layout that was opened as it was left.
   var auto = true, undoTo = null, restored = false;
-  var ms = {}, sender = '', imperial = false, U = 1, unit = 'mm', safeZ = -5, mat = { kind: 'rect', x: 300, y: 300, d: 300, pts: null }, reg, gap = 3, edge = 3, byTool = true, keepFile = false, laser = false, busy = false, message = '';
+  var ms = {}, sender = '', imperial = false, U = 1, unit = 'mm', safeZ = -5, mat = { kind: 'rect', x: 300, y: 300, d: 300, pts: null }, reg, gap = 3, edge = 3, byTool = true, laser = false, busy = false, message = '';
 
   function show(mm, digits) { return String(parseFloat((mm / U).toFixed(digits === undefined ? (imperial ? 3 : 1) : digits))); }
   function triple(s) { var a = String(s || '').split(',').map(Number); return { x: a[0] || 0, y: a[1] || 0, z: a[2] || 0 }; }
@@ -2274,7 +2302,7 @@
       var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate };
       if (it.fill) {
         // Auto-arrange off: the parts are all kept, so a part with extra ones asked for (or one that was just changed by the + or -) is a count like any other,
-        // what fits equally and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of what fits equally.
+        // the share and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of the share.
         if (!auto && ((it.extra | 0) || it.hold)) j.qty = goalOf(it, t); else j.extra = it.extra | 0;
       }
       return j;
@@ -2282,11 +2310,16 @@
   }
   /** All the parts of one program on the material, the omitted ones too. */
   function layoutCount(t) { return parts.filter(function (p) { return p.q >> 2 === t; }).length; }
-  /** How many of a part on Fill fit equally: what the last layout found (kept as the parts that are there when no extra ones are asked for), else the parts that are there. */
+  /** The share of a part on Fill: what the last layout found (as many as the part on Fill that got the most), else the parts that are there. */
   function fitOf(it, t) { return it.base !== undefined ? it.base : layoutCount(t); }
-  /** How many of a part on Fill are asked for: what fits equally and the extra ones. */
+  /** How many of a part on Fill are asked for: its share and the extra ones. */
   function goalOf(it, t) { return Math.max(0, Math.min(AF.MAX_PARTS, fitOf(it, t) + (it.extra | 0))); }
-  function makeShape() { shape = items.length ? new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, nested ? items.map(function (it) { return it.fit.nest; }) : undefined) : null; fine = null; }
+  function makeShape() { shape = items.length ? new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge, nested ? items.map(function (it) { return it.fit.nest; }) : undefined) : null; fine = null; plain = null; }
+  /** The shape the parts are laid out by with Nest off: their convex outlines. */
+  function plainShape() {
+    if (!shape || !nested) return shape;
+    return plain || (plain = new AF.Shape(items.map(function (it) { return it.fit.h; }), gap, edge));
+  }
   /**
    * The shape the operator's own placing is judged by: the real outlines of the parts, whether Nest is on or not, so a
    * part that was turned or moved into the hollow of another is not in the way. (The layout itself is made by the
@@ -2321,14 +2354,24 @@
   function arrange() {
     spot = null;
     reg = region();
-    var info = {};
-    parts = shape ? AF.arrange({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: parts.filter(function (p) { return p.fixed; }), jobs: jobs(), info: info }) : [];
-    // What fits equally is kept while extra ones are asked for, so that asking for none again brings back a part that was taken away. Without them it is the parts that are there.
+    var info = {}, keep = parts.filter(function (p) { return p.fixed; }), js = jobs();
+    parts = shape ? AF.arrange({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info }) : [];
+    // Nest tries to put parts in each other's hollows. Parts that are round, or nearly, with a bumpy edge have
+    // hollows too small to use, and laying them out by their convex outlines (as with Nest off) may get more on the
+    // material; that layout is just as valid with Nest on, so the one with more parts is used.
+    if (shape && nested && shape.pc) {
+      var info2 = {}, alt = AF.arrange({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info2 });
+      if (alt.length > parts.length) { parts = alt; info = info2; }
+    }
+    // What Fill asks for is the round the parts on Fill share: as many as the one that got the most (the others may be
+    // one short, the room being used up). With extra ones asked for and Auto-arrange off it stays as it was, so that
+    // asking for none again brings back a part that was taken away; a count set with the + or - stays too.
     items.forEach(function (it, t) {
+      var held = it.hold;
       it.hold = false;
       if (!it.fill) return;
-      if (!(it.extra | 0)) it.base = layoutCount(t);
-      else if (auto && info.base && info.base[t] !== undefined) it.base = info.base[t];
+      if (info.base && info.base[t] !== undefined && (auto || !(it.extra | 0))) it.base = info.base[t];
+      else if (!(it.extra | 0) && !held) it.base = layoutCount(t);
     });
     if (!auto) lock();
     if (parts.indexOf(sel) < 0 && bad.indexOf(sel) < 0 && corners().indexOf(sel) < 0) sel = null;
@@ -2344,7 +2387,7 @@
    * filled in the room that is left, and a part that no longer fits is put somewhere else.
    */
   function relayout() {
-    sel = null; undoTo = null;
+    sel = null; undoTo = null; opened = null; message = '';
     if (auto) unpin(); else trim();
     arrange();
   }
@@ -2374,7 +2417,7 @@
     syncAuto(); draw();
   }
   /** On request: all the parts afresh. Auto-arrange, if it is off, stays off, so the new layout stays as it is. */
-  function arrangeAgain() { mind(); unpin(); sel = null; arrange(); }
+  function arrangeAgain() { opened = null; mind(); unpin(); sel = null; arrange(); }
   function syncAuto() { var el = $('auto'); if (el) el.setAttribute('aria-checked', auto); }
   function setAuto(on) {
     if (on === auto) return;
@@ -2407,6 +2450,24 @@
       if (b.free(x, y, v, p)) { p.x = x; p.y = y; return; }
     }
     p.x = from.x; p.y = from.y; p.q = from.q;
+  }
+  /**
+   * The same for a group of parts moved together: the nearest spot where every one of them is on the material and clear
+   * of the other parts and the bad areas, the group keeping its shape; back where it was if there is none.
+   */
+  function settleMany(list, from) {
+    if (!shape) return;
+    var b = new AF.Board(fineShape(), reg, 0, bad, parts.filter(function (p) { return list.indexOf(p) < 0; }));
+    var x0 = list.map(function (p) { return p.x; }), y0 = list.map(function (p) { return p.y; });
+    var fits = function (dx, dy) { return list.every(function (p, i) { return b.free(x0[i] + dx, y0[i] + dy, vqOf(p), p); }); };
+    var put = function (dx, dy) { list.forEach(function (p, i) { p.x = x0[i] + dx; p.y = y0[i] + dy; }); };
+    if (fits(0, 0)) return;
+    var far = biggest() * 1.2, st = Math.max(0.5, far / 120);
+    for (var r = st; r <= far; r += st) for (var a = 0; a < 48; a++) {
+      var dx = r * Math.cos(a * Math.PI / 24), dy = r * Math.sin(a * Math.PI / 24);
+      if (fits(dx, dy)) { put(dx, dy); return; }
+    }
+    list.forEach(function (p, i) { p.x = from[i].x; p.y = from[i].y; p.q = from[i].q; });
   }
 
   function remember() {
@@ -2464,8 +2525,10 @@
     $('bed').classList.toggle('af-picking', pickMode);
     remember();
     if (!W || !H) return;
-    // The parts turned by hand are looked at against the real outlines: the ones in the way are drawn red.
-    clash = shape && parts.some(function (p) { return p.a; }) ? AF.clashes(fineShape(), reg, bad, parts) : [];
+    // Every part is looked at against the real outlines, turned by hand or not: the ones in the way are drawn red.
+    clash = shape ? AF.clashes(fineShape(), reg, bad, parts) : [];
+    // The warning about red parts is gone once none is red.
+    if (redNote && message === redNote && !clash.some(Boolean)) message = '';
     var X = reg.x1 - reg.x0, Y = reg.y1 - reg.y0, o = '', i;
     var fit = fitView(W, H);
     holdZoom(fit, W, H);
@@ -2506,17 +2569,20 @@
     // omitted keeps its number, so the numbers on the material stay the same whatever is left out.
     var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), n = 0, several = items.length > 1,
       room = items.map(function (it) { return Math.min(it.fit.w, it.fit.d) * k; });
-    var grouping = pickMode || picks.length > 1;
+    var grouping = pickMode || picks.length > 1, onTop = '';
     parts.forEach(function (p, idx) {
       var t = p.q >> 2, txt = '', first = several ? letter(t) + '-' + N.nth[idx] : String(N.no[idx]), second = several ? N.no[idx] + ' of ' + N.total : 'of ' + N.total;
       if (!p.skip) n++;
       if (room[t] > 60) txt = '<text text-anchor="middle" font-size="15" font-weight="700"><tspan x="0" y="-1">' + first + '</tspan><tspan x="0" dy="15" font-size="12" font-weight="600">' + second + '</tspan></text>';
       else if (room[t] > 30) txt = '<text y="5" text-anchor="middle" font-size="14" font-weight="700">' + first + '</text>';
       else if (room[t] > 22) txt = '<text y="5" text-anchor="middle" font-size="13" font-weight="700">' + (several ? letter(t) : N.no[idx]) + '</text>';
-      o += '<g class="af-item af-k' + t % 8 + (p.skip ? ' af-off' : '') + (grouping ? (picks.indexOf(p) >= 0 ? ' af-pick' : '') : sel === p ? ' af-sel' : '') + (clash[idx] ? ' af-bad' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
+      var one = '<g class="af-item af-k' + t % 8 + (p.skip ? ' af-off' : '') + (grouping ? (picks.indexOf(p) >= 0 ? ' af-pick' : '') : sel === p ? ' af-sel' : '') + (clash[idx] ? ' af-bad' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
         '<use href="#af-one' + t + '" transform="rotate(' + -turnOf(p) + ')"/>' + txt +
         '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g>' + (!grouping && sel === p && canTurn(p) ? turnKnob(p) : '') + '</g>';
+      // The selected part is drawn last, over the others, so its handle is never hidden under a part next to it.
+      if (sel === p) onTop = one; else o += one;
     });
+    o += onTop;
     // Work zero with the X red, Y green arrows used everywhere in ncSender.
     o += '<g transform="' + partAt({ x: 0, y: 0 }) + '" pointer-events="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
       '<path d="M0 0H40" stroke="#e5534b"/><path d="M40 -6L51 0L40 6Z" fill="#e5534b" stroke="#e5534b" stroke-width="1"/>' +
@@ -2538,6 +2604,7 @@
     var go = $('go');
     go.textContent = n ? 'Generate ' + n + (n === 1 ? ' part' : ' parts') : !items.length ? 'No parts yet' : allOff() ? 'All parts are at 0' : 'No room for a part';
     go.disabled = !n || busy;
+    $('fsave').disabled = !n;
     zoomUi(); drawSpindle(); tally(); bar();
   }
 
@@ -2642,11 +2709,11 @@
   // ------------------------------------------------------------ one part: omit it, or cut only it
 
   function canTurn(p) { return !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
-  /** A quarter turn. A part that was turned by hand is not moved out of the way afterwards: it is shown red if it is in it. */
+  /** A quarter turn. A part that is then in the way is moved to the nearest free spot (by its real outline when it is turned by hand); with none, the turn is not made. */
   function rotatePart(p, quiet) {
     var from = { x: p.x, y: p.y, q: p.q };
     p.q = (p.q & ~3) | ((p.q + 1) & 3); p.fixed = true; undoTo = null;
-    if (!p.a) settle(p, from);
+    settle(p, from);
     if (!quiet) draw();
   }
   /** Back to a quarter turn: the nearest. */
@@ -2659,24 +2726,170 @@
     if (!board().free(p.x, p.y, vqOf(p), p)) { p.x = was.x; p.y = was.y; p.q = was.q; p.a = was.a; }
     draw();
   }
-  /** Where the knob of a part's turning handle is, in pixels from the middle of the part, and the stem to it: out past the part, on its upper side when that is on the drawing. */
+  /**
+   * Where the knob of a part's turning handle is, in pixels from the middle of the part, and the stem to it: out past
+   * the top of the part as it is turned, so the handle points the way the part is turned and the angle reads the same
+   * on every part (at 0 degrees straight up, at 90 to the left). It is drawn over the parts round it (the selected part
+   * is drawn last). Where that is off the drawing it comes in along the same line, over the part itself if need be, and
+   * its angle is written on the inner side (flip).
+   */
   function turnGeom(p) {
-    var it = itemOf(p), th = turnOf(p), svg = $('svg'), W = svg.clientWidth, H = svg.clientHeight, cx = px(p.x), cy = py(p.y), first = null, fits = null;
-    [90, 0, 180, -90].some(function (local) {
-      var phi = (th + local) * Math.PI / 180, r = Math.max(it.fit.h[((Math.round(local / 360 * 64) % 64) + 64) % 64] * view.k, 18) + 30;
-      var g = { x1: Math.cos(phi) * 24, y1: -Math.sin(phi) * 24, x2: Math.cos(phi) * r, y2: -Math.sin(phi) * r };
-      first = first || g;
-      if (cx + g.x2 > 22 && cx + g.x2 < W - 22 && cy + g.y2 > 22 && cy + g.y2 < H - 22) { fits = g; return true; }
-      return false;
-    });
-    if (fits) return fits;
-    return { x1: first.x1, y1: first.y1, x2: Math.min(W - 22, Math.max(22, cx + first.x2)) - cx, y2: Math.min(H - 22, Math.max(22, cy + first.y2)) - cy };
+    var it = itemOf(p), th = turnOf(p), svg = $('svg'), W = svg.clientWidth, H = svg.clientHeight, cx = px(p.x), cy = py(p.y);
+    var phi = (th + 90) * Math.PI / 180, ux = Math.cos(phi), uy = -Math.sin(phi);
+    var want = Math.max(it.fit.h[16] * view.k, 18) + 30, r = want;
+    var room = function (c, u, size) { return u > 1e-9 ? (size - 22 - c) / u : u < -1e-9 ? (22 - c) / u : Infinity; };
+    r = Math.max(44, Math.min(r, room(cx, ux, W), room(cy, uy, H)));
+    // With the middle of the part that near the edge, the knob is kept on the drawing all the same, to be taken.
+    var x2 = Math.min(W - 22, Math.max(22, cx + ux * r)) - cx, y2 = Math.min(H - 22, Math.max(22, cy + uy * r)) - cy;
+    return { x1: ux * 24, y1: uy * 24, x2: x2, y2: y2, flip: r < want - 0.5 };
   }
   function turnKnob(p) {
+    // None for a part whose middle is off the drawing: the handle would stand for a part that cannot be seen.
+    var svg = $('svg'), cx = px(p.x), cy = py(p.y);
+    if (cx < 0 || cy < 0 || cx > svg.clientWidth || cy > svg.clientHeight) return '';
     var k = turnGeom(p), at2 = k.x2.toFixed(1) + ' ' + k.y2.toFixed(1);
     return '<g class="af-turn" role="slider" aria-label="Turn this part"><title>Drag to turn this part, in 15 degree steps with Shift. The further out the pointer is, the finer the turn.</title>' +
       '<path class="af-stem" d="M' + k.x1.toFixed(1) + ' ' + k.y1.toFixed(1) + 'L' + at2 + '"/>' +
-      '<g class="af-knob" transform="translate(' + at2 + ')"><circle class="af-hit" r="19"/><circle class="af-dot" r="12"/><text y="5" text-anchor="middle" font-size="15">\u21bb</text></g></g>';
+      '<g class="af-knob" transform="translate(' + at2 + ')"><circle class="af-hit" r="19"/><circle class="af-dot" r="12"/><text y="5" text-anchor="middle" font-size="15">\u21bb</text>' + degLabel(p, k) + '</g></g>';
+  }
+  /** The angle by the handle, further out along its stem, so it is read while the part is turned. */
+  function degLabel(p, k) {
+    var at = degAt(k);
+    return '<text class="af-deg" x="' + at.x + '" y="' + at.y + '" text-anchor="middle">' + parseFloat(turnOf(p).toFixed(1)) + '\u00b0</text>';
+  }
+  function degAt(k) { var l = Math.sqrt(k.x2 * k.x2 + k.y2 * k.y2) || 1, out = k.flip ? -34 : 34; return { x: (k.x2 / l * out).toFixed(1), y: (k.y2 / l * out + 5).toFixed(1) }; }
+  /** A part turned to an angle, in degrees anticlockwise: any number, taken round to 0 to 360 and to a tenth of a degree. It does not move. */
+  function setTurn(p, deg) {
+    if (!p || !canTurn(p) || !isFinite(deg)) return;
+    var th = (Math.round((((deg % 360) + 360) % 360) * 10) / 10) % 360, qd = Math.floor(th / 90), a = Math.round((th - 90 * qd) * 10) / 10;
+    if (a >= 90) { a = 0; qd = (qd + 1) % 4; }
+    p.q = (p.q & ~3) | qd;
+    if (a) p.a = a; else delete p.a;
+    p.fixed = true;
+  }
+  /** Parts turned with the Angle field, drawn. Final: each one that is then in the way moves to the nearest spot where it is clear. */
+  function turnedTo(list, final) {
+    undoTo = null; message = '';
+    if (final && shape) {
+      // Each one in the way to the nearest clear spot near it. One that finds none while the others still lie where they
+      // turned looks again once they have moved, then anywhere on the material; with no room at all it stays, red.
+      for (var round = 0; round < 3; round++) {
+        var b = board(), stuck = list.filter(function (p) { return !b.free(p.x, p.y, vqOf(p), p); });
+        if (!stuck.length) break;
+        stuck.forEach(function (p) {
+          if (round < 2) { settle(p, { x: p.x, y: p.y, q: p.q }); return; }
+          var at = roomNear(board(), p, p.x, p.y);
+          if (at) { p.x = at.x; p.y = at.y; }
+        });
+      }
+      shape.tidy(); fineShape().tidy();
+    }
+    draw();
+  }
+  /** The parts the Angle field is for: the picked ones that can be turned, or else the selected part. */
+  function angleParts() {
+    if (pickMode || picks.length > 1) return group().filter(canTurn);
+    return parts.indexOf(sel) >= 0 && canTurn(sel) ? [sel] : [];
+  }
+  /** Their angle, when they all have the same one, to a tenth of a degree; else NaN. */
+  function angleOf(list) {
+    var a = list.length ? parseFloat(turnOf(list[0]).toFixed(1)) : NaN;
+    return list.every(function (p) { return parseFloat(turnOf(p).toFixed(1)) === a; }) ? a : NaN;
+  }
+  /** The field shows their angle, or "mixed" when they are not all at the same one. */
+  function showAngle(list) {
+    var ang = $('angle'), a = angleOf(list);
+    ang.value = isNaN(a) ? '' : a; ang.placeholder = isNaN(a) ? 'mixed' : '';
+  }
+
+  /**
+   * One more of the part's program, turned as the part is, on the nearest spot where it is clear (against it when there
+   * is room). The count of the program goes up by one (on Fill: one more than its share). Nothing else moves, with
+   * Auto-arrange on or off: the copy stays where it is put, as a part moved by hand.
+   */
+  function duplicate(p) {
+    if (!p || parts.indexOf(p) < 0 || !shape) return;
+    var it = itemOf(p), t = p.q >> 2;
+    if (layoutCount(t) >= AF.MAX_PARTS) { say('There can be no more of this part.'); return; }
+    var c = { x: p.x, y: p.y, q: p.q, fixed: true, skip: false };
+    if (p.a) c.a = p.a;
+    var at = roomNear(board(), c, p.x, p.y);
+    if (!at) { say('There is no room for another one of this part.'); return; }
+    c.x = at.x; c.y = at.y;
+    if (it.fill) { var fit = fitOf(it, t); if (!(it.extra | 0)) it.base = fit; if (!auto) it.hold = true; it.extra = (it.extra | 0) + 1; }
+    else it.qty = Math.min(AF.MAX_PARTS, it.qty + 1);
+    parts.push(c); parts = AF.inOrder(parts);
+    sel = c; picks = []; undoTo = null; spot = null; message = '';
+    partsRow(); draw();
+  }
+  /**
+   * The nearest spot to (x0, y0) where part p is clear on board b (which may hold p: it is not in its own way), anywhere
+   * on the material: rings ever wider round (x0, y0) until one is clear, then as close to (x0, y0) as it stays clear.
+   * null when there is none.
+   */
+  function roomNear(b, p, x0, y0) {
+    var v = vqOf(p), st = Math.max(1, biggest() / 20), at = null;
+    var far = Math.sqrt((reg.x1 - reg.x0) * (reg.x1 - reg.x0) + (reg.y1 - reg.y0) * (reg.y1 - reg.y0));
+    for (var r = st; r <= far && !at; r += st) {
+      var n = Math.max(24, Math.ceil(2 * Math.PI * r / st));
+      for (var k = 0; k < n; k++) {
+        var x = x0 + r * Math.cos(2 * Math.PI * k / n), y = y0 + r * Math.sin(2 * Math.PI * k / n);
+        if (b.free(x, y, v, p)) { at = { x: x, y: y }; break; }
+      }
+    }
+    if (!at) return null;
+    [st / 2, st / 4, st / 8, st / 16, 0.1].forEach(function (s) {
+      for (var g = 0; g < 40; g++) {
+        var dx = x0 - at.x, dy = y0 - at.y, l = Math.sqrt(dx * dx + dy * dy);
+        if (l <= s) return;
+        var nx = at.x + dx / l * s, ny = at.y + dy / l * s;
+        if (!b.free(nx, ny, v, p)) return;
+        at = { x: nx, y: ny };
+      }
+    });
+    return at;
+  }
+  /** The parts last removed and how things were before, for one Undo (see canUndoRemove). */
+  var gone = null;
+  function countsKey() { return JSON.stringify(items.map(function (it) { return [it.qty, !!it.fill, it.extra | 0, it.base, !!it.hold]; })); }
+  /**
+   * The parts taken away (the selected one, the picked ones, with Delete, Remove or the menu of a part), and the count
+   * of each one's program one lower for each (on Fill: one fewer than its share). Nothing else moves. Undo remove, or
+   * Ctrl+Z, puts them back with the counts as they were.
+   */
+  function removeParts(list) {
+    list = list.filter(function (p, i) { return parts.indexOf(p) >= 0 && list.indexOf(p) === i; });
+    if (!list.length) return;
+    var was = { parts: parts, items: items, n: list.length, sel: sel, picks: picks.slice(), pickMode: pickMode,
+      counts: items.map(function (it) { return { qty: it.qty, extra: it.extra, base: it.base, hold: it.hold }; }) };
+    list.forEach(function (p) {
+      var it = itemOf(p), t = p.q >> 2;
+      if (it.fill) { var fit = fitOf(it, t); if (!(it.extra | 0)) it.base = fit; if (!auto) it.hold = true; it.extra = Math.max(-fit, (it.extra | 0) - 1); }
+      else it.qty = Math.max(0, it.qty - 1);
+      parts = parts.filter(function (q) { return q !== p; });
+    });
+    picks = []; pickMode = false; sel = null; spot = null; undoTo = null; message = '';
+    closeMenu();
+    was.after = parts; was.key = countsKey();
+    gone = was;
+    partsRow(); draw();
+  }
+  /** Undo remove is there until anything else changes the parts or the counts. */
+  function canUndoRemove() { return !!gone && gone.after === parts && gone.items === items && gone.key === countsKey(); }
+  function undoRemove() {
+    if (!canUndoRemove()) return;
+    var g = gone;
+    gone = null;
+    parts = g.parts;
+    items.forEach(function (it, t) {
+      var c = g.counts[t];
+      it.qty = c.qty;
+      if (c.extra === undefined) delete it.extra; else it.extra = c.extra;
+      if (c.base === undefined) delete it.base; else it.base = c.base;
+      it.hold = c.hold;
+    });
+    picks = g.picks; pickMode = g.pickMode; sel = g.sel; spot = null; message = '';
+    partsRow(); draw();
   }
   /**
    * The part dragged by its handle faces the pointer as much as it did when the handle was taken, so the further the
@@ -2697,6 +2910,9 @@
     d.g.querySelector('use').setAttribute('transform', 'rotate(' + -turnOf(o) + ')');
     var k = turnGeom(o), stem = d.g.querySelector('.af-stem'), knob = d.g.querySelector('.af-knob');
     if (stem && knob) { stem.setAttribute('d', 'M' + k.x1.toFixed(1) + ' ' + k.y1.toFixed(1) + 'L' + k.x2.toFixed(1) + ' ' + k.y2.toFixed(1)); knob.setAttribute('transform', 'translate(' + k.x2.toFixed(1) + ' ' + k.y2.toFixed(1) + ')'); }
+    var deg = knob && knob.querySelector('.af-deg'), dat = degAt(k), ang = $('angle');
+    if (deg) { deg.setAttribute('x', dat.x); deg.setAttribute('y', dat.y); deg.textContent = parseFloat(turnOf(o).toFixed(1)) + '\u00b0'; }
+    if (ang) ang.value = parseFloat(turnOf(o).toFixed(1));
     var cl = AF.clashes(fineShape(), reg, bad, parts);
     root.querySelectorAll('.af-item[data-p]').forEach(function (el) { el.classList.toggle('af-bad', !!cl[el.dataset.p]); });
     $('hint').textContent = 'Turned ' + parseFloat(turnOf(o).toFixed(1)) + '\u00b0' + (cl[parts.indexOf(o)] ? ': overlaps something' : '');
@@ -2745,6 +2961,8 @@
     if (!p.skip && parts.some(function (q) { return q !== p && !q.skip; })) add('Cut only this part', function () { parts.forEach(function (q) { omit(q, q !== p); }); draw(); });
     if (parts.some(function (q) { return q !== p && q.skip; })) add('Put all omitted parts back', function () { parts.forEach(function (q) { if (q.skip) omit(q, false); }); draw(); });
     if (canTurn(p)) add('Rotate', function () { rotatePart(p); });
+    add('Duplicate', function () { duplicate(p); });
+    add('Remove this part', function () { removeParts([p]); });
     if (parts.length > 1) add('Select several parts', function () { sel = p; startPick(); });
     m.hidden = false;
     var bed = $('bed').getBoundingClientRect();
@@ -2762,12 +2980,13 @@
       acts.push(['Stop', stopJog]);
     } else if (pickMode || picks.length > 1) {
       var gr = group(), out = gr.filter(function (p) { return p.skip; }).length;
-      hint = gr.length ? gr.length + (gr.length === 1 ? ' part' : ' parts') + ' picked' + (out ? ', ' + out + ' left out' : '') + (pickMode ? '. Tap more, or drag a box round them' : '') : 'Tap parts to pick them, or drag a box round several';
+      hint = gr.length ? gr.length + (gr.length === 1 ? ' part' : ' parts') + ' picked' + (out ? ', ' + out + ' left out' : '') + (pickMode ? (gr.length > 1 ? '. Tap more, drag a box round them, or drag a picked part to move them all' : '. Tap more, or drag a box round them') : gr.length > 1 ? '. Drag one of them to move them all' : '') : 'Tap parts to pick them, or drag a box round several';
       if (gr.length) {
         acts.push([gr.length === 1 ? 'Cut only this' : 'Cut only these', function () { cutOnly(group()); }]);
         if (out < gr.length) acts.push(['Omit', function () { group().forEach(function (p) { omit(p, true); }); draw(); }]);
         if (out) acts.push(['Put back', function () { group().forEach(function (p) { omit(p, false); }); draw(); }]);
         if (gr.some(canTurn)) acts.push(['Rotate', function () { group().forEach(function (p) { if (canTurn(p)) rotatePart(p, true); }); draw(); }]);
+        acts.push(['Remove', function () { removeParts(group()); }]);
       }
       if (gr.length < parts.length) acts.push(['All', function () { picks = parts.slice(); sel = picks[picks.length - 1]; draw(); }]);
       acts.push(pickMode ? ['Done', endPick] : ['Clear', function () { picks = []; sel = null; draw(); }]);
@@ -2789,26 +3008,37 @@
       }]);
     } else if (parts.indexOf(sel) >= 0) {
       hint = (items.length > 1 ? itemOf(sel).source.name + ': ' : '') + (sel.skip ? 'Omitted: not cut, but its place and number stay' : 'Drag to move this part, or its round handle to turn it. The dots, a right click or a long press open its menu');
-      if (clash[parts.indexOf(sel)]) hint = 'Overlaps something: move it or turn it' + (sel.a ? ' (turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0)' : '');
+      if (clash[parts.indexOf(sel)]) hint = 'Overlaps something: move it or turn it' + (turnOf(sel) ? ' (turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0)' : '');
       else if (sel.a) hint = 'Turned ' + parseFloat(turnOf(sel).toFixed(1)) + '\u00b0. Drag the round handle to turn it further';
       if (canTurn(sel)) acts.push(['Rotate', function () { rotatePart(sel); }]);
       if (sel.a && !sel.skip) acts.push(['Straighten', function () { straighten(sel); }]);
+      acts.push(['Duplicate', function () { duplicate(sel); }]);
       acts.push([sel.skip ? 'Put back' : 'Omit', function () { omit(sel, !sel.skip); draw(); }]);
     } else {
       if (!items.length) hint = 'Press + Add part to begin: pick a program from File Manager, or upload one from this computer.';
+      else if (canUndoRemove()) hint = gone.n === 1 ? 'Part removed. Undo remove, or Ctrl+Z, puts it back' : gone.n + ' parts removed. Undo remove, or Ctrl+Z, puts them back';
       else if (!parts.length && allOff()) hint = 'Every part is set to 0, so nothing is cut. Raise a count, or turn on Fill.';
       else if (!parts.length) hint = items.length > 1 ? 'None of these parts fit on the material.' : 'This part is ' + show(items[0].fit.w) + ' \u00d7 ' + show(items[0].fit.d) + ' ' + unit + '. It does not fit on the material.';
       else if (spot) hint = 'X ' + show(spot.x) + ', Y ' + show(spot.y);
       else if (nestNote()) hint = nestNote();
-      else if (zoom.s > 1) hint = 'Zoomed in. Drag the background to move around. Fit shows all the material.';
-      else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.';
+      else if (zoom.s > 1) hint = 'Zoomed in. Drag with the middle button (or a finger) to move around. Fit shows all the material.';
+      else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it, or drag a box round parts to pick them.';
       if (parts.length > 1) acts.push(['Select parts', startPick]);
       if (items.length && (!auto || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
       if (undoTo) acts.push(['Undo arrange', undoArrange]);
+      if (opened) acts.push(['Undo open', undoOpen]);
       if (bad.length) acts.push(['Clear bad areas', function () { bad = []; relayout(); }]);
     }
+    if (!moving && canUndoRemove()) acts.push(['Undo remove', undoRemove]);
     if (message) hint = message;
     $('hint').textContent = hint;
+    // The angle of the selected part, or of all the picked ones: what they are turned to, and where a new one is typed.
+    var angBox = $('anglebox'), ang = $('angle'), angList = moving ? [] : angleParts();
+    if (angBox) {
+      angBox.hidden = !angList.length;
+      $('anglelabel').textContent = angList.length > 1 ? 'Angle of all ' + angList.length : 'Angle';
+      if (angList.length && ang !== document.activeElement) showAngle(angList);
+    }
     // Only rebuild the buttons when they change: status updates arrive several
     // times a second and a rebuilt button would lose the press in progress.
     var key = acts.map(function (a) { return a[0]; }).join('|');
@@ -2891,7 +3121,7 @@
 
   /** A program read for use here: { item } or { error }. Programs have to be cut one after the other without trouble. */
   function makeItem(src) {
-    if (/^\s*\(AutoFit: /.test(src.content)) return { error: 'This is an AutoFit result. Use the program for a single part.' };
+    if (/^\s*\(AutoFit: /.test(src.content)) return { error: 'This is a layout AutoFit made, not a part. Open it with Open… at the bottom.' };
     var read = AF.readProgram(src.content, diameterOf, ms.tool);
     if (read.error) return { error: read.error };
     var clash = AF.compatible(items.map(function (it) { return it.prog; }).concat(read));
@@ -2914,20 +3144,20 @@
   function clearAll() {
     if (!items.length) return;
     clearTimeout(qtyTimer);
-    cleared = { items: items, parts: parts.map(copyPart), auto: auto };
-    items = []; picks = []; pickMode = false; closeMenu();
+    cleared = { items: items, parts: parts.map(copyPart), auto: auto, saved: savedAs };
+    items = []; savedAs = null; picks = []; pickMode = false; closeMenu();
     itemsChanged();
   }
   /** The programs back as they were, and their parts where they were. */
   function undoClear() {
     if (!cleared || items.length) return;
     var c = cleared;
-    cleared = null; items = c.items; auto = c.auto; syncAuto();
+    cleared = null; items = c.items; auto = c.auto; savedAs = c.saved; syncAuto();
     origin = items[0].source; undoTo = null;
     makeShape(); headline(); partsRow();
     parts = c.parts; keepLayout();
   }
-  function itemsChanged() { if (items.length) cleared = null; origin = items.length ? items[0].source : null; if (auto) unpin(); sel = null; undoTo = null; makeShape(); headline(); partsRow(); arrange(); }
+  function itemsChanged() { opened = null; if (items.length) cleared = null; origin = items.length ? items[0].source : null; if (auto) unpin(); sel = null; undoTo = null; makeShape(); headline(); partsRow(); arrange(); }
 
   var qtyTimer, resized = false;
   /** Counts and sizes are changed a tap at a time; lay out once the taps stop. */
@@ -2987,7 +3217,7 @@
       var input = pick('.af-qty input'), buttons = chip.querySelectorAll('.af-qty button');
       var shownQty = function () { return it.fill ? goalOf(it, t) : it.qty; };
       input.value = shownQty(); input.setAttribute('aria-label', 'How many of ' + it.source.name + ' (0 leaves it out)');
-      // On Fill the count is what fits equally and the extra ones: more or fewer than that are asked for as +1 or -1.
+      // On Fill the count is the share and the extra ones: more or fewer than that are asked for as +1 or -1.
       var setQty = function (v) {
         if (it.fill) { var b = fitOf(it, t); if (!(it.extra | 0)) it.base = b; if (!auto) it.hold = true; it.extra =Math.max(-b, Math.min(AF.MAX_PARTS - b, Math.round(v) - b)); input.value = shownQty(); later(); return; }
         it.qty = Math.max(0, Math.min(AF.MAX_PARTS, Math.round(v))); input.value = it.qty; chip.classList.toggle('af-zero', !it.fill && it.qty === 0); later();
@@ -3028,14 +3258,19 @@
       size.querySelector('.af-up').onclick = function (e) { nudge(e.shiftKey ? 0.1 : 1); };
       size.querySelector('.af-dn').onclick = function (e) { nudge(e.shiftKey ? -0.1 : -1); };
       var fill = pick('.af-switch');
-      fill.title = 'Fill: this part takes its share of the room that is left, the same number of each part on Fill. The + and - ask for more or fewer than fit equally. Turned off, the count goes back to what it was (with Auto-arrange off, to the parts that are there).';
+      fill.title = 'Fill: this part takes its share of the room that is left, as evenly as it goes between the parts on Fill, and no room is left that one more would fit in. Each is asked for as many as the one that got the most; one that got one fewer, the room being used up, says so (7 of 8, no room): take one away from another with the - to give it the room. Turning it on or off shares the room out again between all the parts on Fill. The + and - then ask for more or fewer than that. Turned off, the count goes back to what it was before, unless it was changed with the + or - while on Fill.';
       fill.setAttribute('aria-checked', it.fill);
       fill.onclick = function () {
-        // Parts on Fill share what is left, the same number of each. The count is not touched while a part is on Fill,
-        // so turned off again it is the number it was before.
-        // With Auto-arrange off, turning Fill off keeps the parts that are there.
-        if (!auto && it.fill) it.qty = Math.min(AF.MAX_PARTS, parts.filter(function (p) { return p.q >> 2 === t; }).length) || it.qty;
-        it.fill = !it.fill; it.extra = 0; it.base = undefined;
+        // Parts on Fill share what is left, as evenly as it goes. The count is not touched while a part is on Fill,
+        // so turned off again it is the number it was before, with Auto-arrange on or off. Only when the + or - (or
+        // the field) changed it while it was on Fill, the count it was set to there is kept.
+        if (it.fill && (it.extra | 0)) it.qty = goalOf(it, t);
+        it.fill = !it.fill;
+        // The switch shares the room out again: every part on Fill gets the same number, and the + and - of each start
+        // again from there. With Auto-arrange off the parts of the programs on Fill are laid out again in the room the
+        // counted parts leave; those stay where they are.
+        items.forEach(function (o) { if (o.fill || o === it) { o.extra = 0; o.base = undefined; o.hold = false; } });
+        if (!auto) parts = parts.filter(function (p) { return !items[p.q >> 2].fill; });
         partsRow(); relayout();
       };
       var x = pick('.af-x');
@@ -3063,11 +3298,11 @@
     var got = 0, asked = 0, short = false;
     items.forEach(function (it, t) {
       var n = placed(t), gone = parts.filter(function (p) { return p.skip && p.q >> 2 === t; }).length;
-      got += n; asked += it.fill ? ((it.extra | 0) > 0 ? Math.max(n, goalOf(it, t) - gone) : n) : it.qty;
-      if (it.fill ? (it.extra | 0) > 0 && n + gone < goalOf(it, t) : n + gone < it.qty) short = true;
+      got += n; asked += it.fill ? Math.max(n, goalOf(it, t) - gone) : it.qty;
+      if (it.fill ? n + gone < goalOf(it, t) : n + gone < it.qty) short = true;
     });
     line.textContent = got + ' of ' + asked;
-    line.title = 'Parts on the material, of all that were asked for. A part on Fill is asked for as many as fit.';
+    line.title = 'Parts on the material, of all that were asked for. The parts on Fill are each asked for as many as the one on Fill that got the most.';
     line.classList.toggle('af-less', short);
     note.textContent = 'parts on the material';
   }
@@ -3081,10 +3316,11 @@
       var chip = box.children[t], got = placed(t), gone = parts.filter(function (p) { return p.skip && p.q >> 2 === t; }).length, el = chip.querySelector('.af-got');
       var text, less = false, input = chip.querySelector('.af-qty input');
       if (it.fill) {
-        // "2 fit +1": what fits equally, and the extra ones asked for on top of it (or fewer, -1).
-        var fits = fitOf(it, t), e = it.extra | 0, have = got + gone;
+        // "8 fit +1": the round the parts on Fill share, and the extra ones asked for on top of it (or fewer, -1).
+        // "7 of 8, no room": the room was used up before this one got its share.
+        var fits = fitOf(it, t), e = it.extra | 0, have = got + gone, goal = goalOf(it, t);
         text = fits + ' fit' + (e > 0 ? ' +' + e : e < 0 ? ' \u2212' + Math.min(-e, fits) : '');
-        if (e > 0 && have < goalOf(it, t)) { less = true; text += have > fits ? ', room for +' + (have - fits) : ', no room'; }
+        if (have < goal) { less = true; text = e > 0 && have >= fits ? text + (have > fits ? ', room for +' + (have - fits) : ', no room') : have + ' of ' + goal + ', no room'; }
       } else text = it.qty === 0 ? 'off' : got + ' of ' + it.qty, less = got + gone < it.qty;
       el.textContent = text + (gone && it.qty !== 0 ? ', ' + gone + ' omitted' : '');
       el.classList.toggle('af-less', less);
@@ -3097,6 +3333,12 @@
 
   // File Manager as ncSender shows it: folders to open, columns to sort by, a search, and Upload.
   var reading = {}, tree = [], openDirs = {}, sortBy = 'name', sortUp = true, here = '', fileCount = 0;
+  /**
+   * What the File Manager list is open for: 'add' (parts), 'open' (a layout) or 'save' (the layout). The folder the
+   * layout is saved in, the layouts saved or opened last (newest first), and the file the layout was last saved as or
+   * opened from, with the program it held.
+   */
+  var pickAs = 'add', saveDir = 'AutoFit', recent = [], savedAs = null;
   var KINDS = '.nc,.gcode,.gc,.ngc,.tap,.txt';
 
   function pickMsg(text, bad) {
@@ -3105,13 +3347,16 @@
     if (bad) el.setAttribute('data-bad', ''); else el.removeAttribute('data-bad');
   }
   function whenOf(v) { var t = typeof v === 'number' ? v : Date.parse(v); return t > 0 ? t : 0; }
-  /** The folders and files ncSender lists, with plain paths. What AutoFit made is not a part, so its folder is left out. */
-  function readTree(nodes, top) {
+  /**
+   * The folders and files ncSender lists, with plain paths. What AutoFit saved is in its own folder: layouts, which are
+   * opened (in place of the list) rather than added as parts.
+   */
+  function readTree(nodes, top, made) {
     var out = [];
     (nodes || []).forEach(function (n) {
-      var path = String(n.path || n.name || '').replace(/\\/g, '/').replace(/^\//, '');
-      if (n.type === 'folder') { if (!(top && path === 'AutoFit')) out.push({ folder: true, name: n.name || base(path), path: path, kids: readTree(n.children, false), size: 0, time: whenOf(n.uploadedAt) }); }
-      else if (n.type === 'file') out.push({ folder: false, name: n.name || base(path), path: path, kids: null, size: Number(n.size) || 0, time: whenOf(n.uploadedAt) });
+      var path = String(n.path || n.name || '').replace(/\\/g, '/').replace(/^\//, ''), mine = !!made || (!!top && path === 'AutoFit');
+      if (n.type === 'folder') out.push({ folder: true, name: top && mine ? 'AutoFit (saved layouts)' : n.name || base(path), path: path, kids: readTree(n.children, false, mine), size: 0, time: whenOf(n.uploadedAt), layout: mine });
+      else if (n.type === 'file') out.push({ folder: false, name: n.name || base(path), path: path, kids: null, size: Number(n.size) || 0, time: whenOf(n.uploadedAt), layout: !!made });
     });
     return out;
   }
@@ -3145,12 +3390,27 @@
     return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   }
 
+  function dirOf(path) { return path.indexOf('/') < 0 ? '' : path.replace(/\/[^\/]*$/, ''); }
+  function where(path) { return path ? 'File Manager / ' + path.replace(/\//g, ' / ') : 'File Manager'; }
+  /** The file at path in the list ncSender gave, if it is there. */
+  function fileAt(path) {
+    var low = path.toLowerCase(), hit = null;
+    (function walk(nodes) { nodes.forEach(function (n) { if (hit) return; if (n.folder) walk(n.kids); else if (n.path.toLowerCase() === low) hit = n; }); })(tree);
+    return hit;
+  }
+  /** What the line under the list says: where an upload goes, or where the layout will be saved. */
+  function whereLine() {
+    var at = savePath();
+    $('hereis').textContent = pickAs === 'save' ? (at ? 'Saves to ' + where(at) : 'Type a name to save the layout under.') :
+      pickAs === 'open' ? 'Layouts are kept where they were saved: in the AutoFit folder unless another one was chosen.' :
+      'Upload goes to ' + (here ? 'File Manager / ' + here.replace(/\//g, ' / ') : 'the top folder of File Manager');
+  }
   function listFiles() {
-    var box = $('list'), q = $('find').value.trim().toLowerCase(), rows = rowsOf(tree, 0, q, []);
-    var shown = rows.filter(function (r) { return !r.n.folder; }).length;
+    var box = $('list'), q = $('find').value.trim().toLowerCase(), rows = rowsOf(tree, 0, q, []), saving = pickAs === 'save', opening = pickAs === 'open';
+    var shown = rows.filter(function (r) { return !r.n.folder; }).length, cur = saving ? saveDir : opening ? null : here;
     box.textContent = '';
     $('seen').textContent = q ? 'Showing ' + shown + ' of ' + fileCount + ' files' : fileCount + (fileCount === 1 ? ' file' : ' files');
-    $('hereis').textContent = 'Upload goes to ' + (here ? 'File Manager / ' + here.replace(/\//g, ' / ') : 'the top folder of File Manager');
+    whereLine();
     [['name', 'Name'], ['size', 'Size'], ['time', 'Date Modified']].forEach(function (c) {
       var b = $('s-' + c[0]);
       b.textContent = c[1] + (sortBy === c[0] ? (sortUp ? ' ▲' : ' ▼') : '');
@@ -3167,37 +3427,81 @@
       b.onclick = click;
       box.appendChild(b);
     };
-    if (!q) row(here === '' ? ' af-dir af-here' : ' af-dir', 0, true, 'File Manager', '', '', '', function () { here = ''; listFiles(); });
+    var group = function (text) { var h = document.createElement('div'); h.className = 'af-group'; h.textContent = text; box.appendChild(h); };
+    // The layouts saved or opened last, wherever they are, above the folders.
+    var last = q || !opening ? [] : recent.map(fileAt).filter(Boolean);
+    if (last.length) {
+      group('Recent');
+      last.forEach(function (n) {
+        row('', 0, null, n.name, sizeText(n.size), dateText(n.time), 'Open', function () { openFile(n); });
+        var s = document.createElement('small');
+        s.textContent = where(dirOf(n.path));
+        box.lastChild.children[0].appendChild(s);
+      });
+      group('All files');
+    }
+    if (!q) row(cur === '' ? ' af-dir af-here' : ' af-dir', 0, true, 'File Manager', '', '', '', function () { if (saving) { saveDir = ''; nameChanged(); } else if (!opening) here = ''; listFiles(); });
     if (!rows.length) {
       var none = document.createElement('p');
       none.className = 'af-nothing';
-      none.textContent = fileCount ? 'Nothing matches.' : 'File Manager has no programs yet. Use Upload to bring one in from this computer.';
+      none.textContent = fileCount ? 'Nothing matches.' : saving ? 'File Manager has no programs yet.' : opening ? 'File Manager has no programs yet, so there is no layout to open.' : 'File Manager has no programs yet. Use Upload to bring one in from this computer.';
       box.appendChild(none);
       return;
     }
     rows.forEach(function (r) {
       var n = r.n, depth = r.depth + (q ? 0 : 1);
       if (n.folder) {
-        row(' af-dir' + (here === n.path ? ' af-here' : ''), depth, r.open, n.name, '', '', '', function () { openDirs[n.path] = !openDirs[n.path]; here = n.path; listFiles(); });
+        row(' af-dir' + (cur === n.path ? ' af-here' : ''), depth, r.open, n.name, '', '', '', function () {
+          // Saving: a folder clicked is where the layout goes (clicked again, it closes or opens).
+          if (saving) { if (saveDir === n.path) openDirs[n.path] = !openDirs[n.path]; else { saveDir = n.path; openDirs[n.path] = true; } nameChanged(); }
+          else { openDirs[n.path] = !openDirs[n.path]; if (!opening && !n.layout) here = n.path; }
+          listFiles();
+        });
         return;
       }
-      var have = items.filter(function (i) { return i.source.file === n.path; })[0];
-      row('', depth, null, n.name, sizeText(n.size), dateText(n.time), have ? (have.fill ? 'On Fill, add one more' : have.qty ? '×' + have.qty + ', add one more' : 'Off, add one') : 'Add', function () { addFile(n); });
+      if (saving) {
+        // A file clicked gives its name and folder, to save over it.
+        row('', depth, null, n.name, sizeText(n.size), dateText(n.time), 'Use this name', function () { $('saveas').value = n.name; saveDir = dirOf(n.path); nameChanged(); listFiles(); $('saveas').focus(); });
+      } else if (opening) {
+        row('', depth, null, n.name, sizeText(n.size), dateText(n.time), n.layout ? 'Open layout' : 'Open', function () { openFile(n); });
+      } else {
+        var have = items.filter(function (i) { return i.source.file === n.path; })[0];
+        row('', depth, null, n.name, sizeText(n.size), dateText(n.time), n.layout ? 'Open layout' : have ? (have.fill ? 'On Fill, add one more' : have.qty ? '×' + have.qty + ', add one more' : 'Off, add one') : 'Add', function () { addFile(n); });
+      }
       // Found by searching: say which folder it is in.
       if (q && n.path.indexOf('/') >= 0) box.lastChild.title = n.path;
     });
   }
-  function openPick() {
+  function openPick() { openPicker('add'); }
+  /** File Manager, as ncSender shows it: to add parts from (as 'add'), to open a layout from ('open') or to save the layout in ('save'). */
+  function openPicker(as) {
+    pickAs = as;
+    var title = as === 'save' ? 'Save layout' : as === 'open' ? 'Open layout' : 'Add parts';
+    $('picktitle').textContent = title; $('pick').querySelector('.af-pickbox').setAttribute('aria-label', title);
+    $('upload').hidden = as !== 'add'; $('savebar').hidden = as !== 'save';
+    $('pickdone').textContent = as === 'add' ? 'Done' : 'Cancel';
+    if (as === 'open') openDirs.AutoFit = true;
+    if (as === 'save') {
+      // The name it was saved or opened as, else the name Generate gives it, in the folder used last.
+      var at = savedAs ? savedAs.path : (saveDir ? saveDir + '/' : '') + program().name;
+      saveDir = dirOf(at); $('saveas').value = base(at);
+      saveDir.split('/').reduce(function (p, d) { p = p ? p + '/' + d : d; if (p) openDirs[p] = true; return p; }, '');
+    }
     $('pick').hidden = false; pickMsg(''); $('find').value = '';
     $('list').textContent = 'Reading File Manager';
-    loadTree().then(listFiles, function () { $('list').textContent = ''; pickMsg('File Manager could not be read. You can still upload from this computer.', true); });
-    $('find').focus();
+    whereLine();
+    loadTree().then(listFiles, function () {
+      $('list').textContent = ''; whereLine();
+      pickMsg(as === 'add' ? 'File Manager could not be read. You can still upload from this computer.' : as === 'save' ? 'File Manager could not be read, but the layout can still be saved.' : 'File Manager could not be read.', true);
+    });
+    if (as === 'save') { var f = $('saveas'), dot = f.value.lastIndexOf('.'); f.focus(); f.setSelectionRange(0, dot > 0 ? dot : f.value.length); }
+    else $('find').focus();
   }
   function addFile(f) {
     var have = items.filter(function (i) { return i.source.file === f.path; })[0];
     pickMsg('');
     if (have) {
-      // Already there: one more of it (on Fill, one more than fits equally).
+      // Already there: one more of it (on Fill, one more than its share).
       if (have.fill) have.extra = Math.min(AF.MAX_PARTS, (have.extra | 0) + 1); else have.qty = Math.min(AF.MAX_PARTS, have.qty + 1);
       partsRow(); later();
       listFiles();
@@ -3208,8 +3512,148 @@
     reading[f.path] = true;
     getJson('/api/gcode-files/file?path=' + encodeURIComponent(f.path)).then(function (r) {
       if (typeof r.content !== 'string') throw new Error();
-      addSource({ name: f.name, file: f.path, content: r.content });
+      if (/^\s*\(AutoFit: /.test(r.content)) offerLayout(f, r.content);
+      else addSource({ name: f.name, file: f.path, content: r.content });
     }).catch(function () { pickMsg(f.name + ' could not be read.', true); }).then(function () { delete reading[f.path]; });
+  }
+
+  /** A file clicked in the Open dialog: opened if it is a layout AutoFit saved; anything else can be added as a part. */
+  function openFile(f) {
+    if (reading[f.path]) return;
+    reading[f.path] = true;
+    pickMsg('Reading ' + f.name);
+    getJson('/api/gcode-files/file?path=' + encodeURIComponent(f.path)).then(function (r) {
+      if (typeof r.content !== 'string') throw new Error();
+      if (/^\s*\(AutoFit: /.test(r.content)) { pickMsg(''); offerLayout(f, r.content); return; }
+      var el = $('pickmsg'), text = r.content;
+      el.removeAttribute('data-bad');
+      el.textContent = f.name + ' is not a layout AutoFit saved, so there is no layout to open. It can be added as a part.';
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'af-openlay'; b.textContent = 'Add as a part';
+      b.onclick = function () { var had = items.length; addSource({ name: f.name, file: f.path, content: text }); if (items.length > had) $('pick').hidden = true; };
+      el.appendChild(b);
+    }).catch(function () { pickMsg(f.name + ' could not be read.', true); }).then(function () { delete reading[f.path]; });
+  }
+  /** A layout saved or opened goes to the top of the recent ones (kept with the settings). */
+  function addRecent(path) {
+    recent = [path].concat(recent.filter(function (p) { return p.toLowerCase() !== path.toLowerCase(); })).slice(0, 8);
+    save();
+  }
+
+  // ------------------------------------------------------------ saving the layout under a name
+
+  /** The name typed in the Save dialog, made safe: no folder above File Manager, and .nc added when it has no G-code ending. */
+  function cleanName(s) {
+    s = String(s || '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!s || /(^|\/)\.\.?(\/|$)/.test(s) || /[:*?"<>|]/.test(s)) return '';
+    if (!/\.(nc|gcode|gc|ngc|tap|txt)$/i.test(s)) s += '.nc';
+    return s;
+  }
+  /** Where the Save dialog saves to, in File Manager; '' when no usable name is typed. */
+  function savePath() {
+    var f = $('saveas'), n = f ? cleanName(f.value) : '';
+    return n ? (saveDir ? saveDir + '/' : '') + n : '';
+  }
+  function nameChanged() { pickMsg(''); whereLine(); }
+  /**
+   * Saves the program Generate would make, with the layout in it, at the name and folder chosen. A file already there is
+   * only saved over once Replace is pressed. The program is not loaded in ncSender; AutoFit stays open.
+   */
+  function saveLayout(replace) {
+    var path = savePath();
+    if (!path) { pickMsg($('saveas').value.trim() ? 'A name cannot have .. or any of : * ? " < > | in it.' : 'Type a name to save the layout under.', true); $('saveas').focus(); return; }
+    var made = program();
+    pickMsg('Saving');
+    (replace ? Promise.resolve(false) : fetch(BASE + '/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (r) {
+      if (r.status === 404) return false;
+      if (!r.ok) throw new Error();
+      return true;
+    })).then(function (there) {
+      if (there) {
+        var el = $('pickmsg');
+        el.setAttribute('data-bad', '');
+        el.textContent = base(path) + ' is already in ' + where(dirOf(path)) + '. Replace it?';
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'af-openlay'; b.textContent = 'Replace';
+        b.onclick = function () { saveLayout(true); };
+        el.appendChild(b);
+        return;
+      }
+      return fetch(BASE + '/api/gcode-files/file/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: path, content: made.code })
+      }).then(function (r) {
+        if (!r.ok) throw new Error();
+        if (!alive()) return;
+        savedAs = { path: path, code: made.code }; saveDir = dirOf(path); addRecent(path);
+        $('pick').hidden = true; pickMsg('');
+        say('Saved as ' + where(path) + '. Open… brings it back.');
+      });
+    }).catch(function () { pickMsg(base(path) + ' could not be saved. Try again.', true); });
+  }
+
+  // ------------------------------------------------------------ opening a layout AutoFit saved
+
+  /** The layout opened from File Manager, and what was there before it, for one Undo. */
+  var opened = null;
+  /** A layout AutoFit made, clicked in the list: opened straight away when the list is empty, else once Open layout is pressed. */
+  function offerLayout(f, text) {
+    if (!items.length) { openLayout(f, text); return; }
+    var head = (text.match(/^\(AutoFit: (.*)\)\s*$/m) || [])[1], el = $('pickmsg');
+    el.removeAttribute('data-bad');
+    el.textContent = f.name + ' is a layout AutoFit made' + (head ? ', ' + head : '') + '. It takes the place of the ' + (items.length === 1 ? 'program' : items.length + ' programs') + ' in the list; Undo open brings ' + (items.length === 1 ? 'it' : 'them') + ' back.';
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'af-openlay'; b.textContent = 'Open layout';
+    b.onclick = function () { openLayout(f, text); };
+    el.appendChild(b);
+  }
+  /** The list, the material, the settings and the parts as they are now, to go back to. */
+  function snapshot() {
+    return { items: items, parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), mat: JSON.parse(JSON.stringify(mat)),
+      gap: gap, edge: edge, nested: nested, laser: laser, auto: auto, origin: origin };
+  }
+  function putBack(s) {
+    items = s.items; bad = s.bad; mat = s.mat; gap = s.gap; edge = s.edge; nested = s.nested; laser = s.laser; auto = s.auto; origin = s.origin;
+    refit(); syncControls(); makeShape(); headline(); partsRow();
+    parts = s.parts; keepLayout();
+  }
+  /** The material and the switches show what they are now (after a layout was opened, or put back). */
+  function syncControls() {
+    kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
+    $('nest').setAttribute('aria-checked', nested); $('laser').setAttribute('aria-checked', laser); syncAuto();
+  }
+  /**
+   * The layout in a program AutoFit made, as when AutoFit is opened on it: its programs (found in File Manager by the
+   * paths in its header), their counts and sizes, the material, Gap, Edge, Nest, Laser mode, the bad areas, and every part
+   * where it was cut, with Auto-arrange off. It takes the place of what is in the list; Undo open puts that back.
+   */
+  function openLayout(f, text) {
+    pickMsg('Opening ' + f.name);
+    sourcesOf(text, []).then(function (src) {
+      if (!alive()) return;
+      var was = snapshot();
+      clearTimeout(qtyTimer);
+      items = []; parts = []; bad = []; picks = []; pickMode = false; sel = null; spot = null; closeMenu();
+      message = ''; restored = false; undoTo = null; cleared = null; auto = true;
+      return restoreFrom(src).then(function () {
+        if (!alive()) return;
+        if (!items.length) { var why = message; message = ''; putBack(was); pickMsg(f.name + ': ' + (why || 'its programs could not be read.'), true); return; }
+        opened = { was: was, name: f.name, saved: savedAs };
+        savedAs = { path: f.path, code: text }; saveDir = dirOf(f.path); addRecent(f.path);
+        refit(); syncControls(); makeShape(); headline(); partsRow();
+        $('pick').hidden = true;
+        if (!message) message = 'Opened ' + f.name + (restored ? ': every part is where it was cut.' : '.');
+        if (restored) keepLayout(); else arrange();
+      });
+    }, function () {
+      pickMsg(f.name + ': the programs it was made from are no longer in File Manager where they were, so it cannot be opened.', true);
+    });
+  }
+  /** Back to the list, the material and the parts there were before the layout was opened. */
+  function undoOpen() {
+    if (!opened) return;
+    var o = opened;
+    opened = null; clearTimeout(qtyTimer); picks = []; pickMode = false; closeMenu(); undoTo = null; message = '';
+    putBack(o.was); savedAs = o.saved;
   }
   function addSource(src) {
     var made = makeItem(src);
@@ -3244,6 +3688,9 @@
     $('pickdone').onclick = function () { $('pick').hidden = true; };
     $('pick').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); $('pick').hidden = true; } });
     $('find').addEventListener('input', listFiles);
+    $('saveas').addEventListener('input', nameChanged);
+    $('saveas').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveLayout(false); } });
+    $('savego').onclick = function () { saveLayout(false); };
     [['name', true], ['size', false], ['time', false]].forEach(function (c) {
       $('s-' + c[0]).onclick = function () { if (sortBy === c[0]) sortUp = !sortUp; else { sortBy = c[0]; sortUp = c[1]; } listFiles(); };
     });
@@ -3278,23 +3725,27 @@
       }).join('') + '</span>' +
       '<span class="af-gap">Gap</span><label class="af-num af-short"><input id="af-gap" type="number" inputmode="decimal" step="any" min="0" aria-label="Gap between parts">' + unit + '</label>' +
       '<span class="af-gap">Edge</span><label class="af-num af-short"><input id="af-edge" type="number" inputmode="decimal" step="any" min="0" aria-label="Margin along the edges of the material">' + unit + '</label>' +
-      '<button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button></div></div>' +
+      '</div></div>' +
       '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
       '<div class="af-zoom" role="group" aria-label="Zoom"><button type="button" id="af-zout" aria-label="Zoom out" title="Zoom out">−</button><span id="af-zlevel">100%</span><button type="button" id="af-zin" aria-label="Zoom in" title="Zoom in. The wheel zooms where the pointer is.">+</button><button type="button" id="af-zfit" title="Show all the material">Fit</button></div></div>' +
       '<div class="af-bar"><p id="af-hint" aria-live="polite"></p>' +
+      '<div class="af-angle" id="af-anglebox" hidden title="How far the part is turned, in degrees anticlockwise. With several parts picked, each of them is turned about its own middle. Type an angle and press Enter; the up and down keys turn by 1 degree, with Shift by 15."><span id="af-anglelabel">Angle</span>' +
+      '<label class="af-num"><input id="af-angle" type="number" inputmode="decimal" step="any" aria-label="Angle of the selected part, in degrees anticlockwise">\u00b0</label></div>' +
       '<span class="af-acts" id="af-acts"></span></div></div>' +
       '<div class="af-side"><div class="af-dro"><div><span>X</span><b id="af-px"></b></div><div><span>Y</span><b id="af-py"></b></div><div><span>Z</span><b id="af-pz"></b></div></div>' +
       '<nc-step-control></nc-step-control><nc-jog-control></nc-jog-control>' +
       '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
-      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" class="af-switch" id="af-save" role="switch">Save to File Manager<i></i></button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" id="af-go"></button></span></div>' +
+      '<div class="af-foot"><span class="af-fl"><button type="button" id="af-close">Close</button><button type="button" id="af-fopen" title="Open a layout saved with Save: its programs, material, settings and every part come back as they were.">Open…</button><button type="button" id="af-fsave" title="Save the layout in File Manager, under a name and in a folder you choose, to open again later with Open. It is the program Generate makes, ready to cut.">Save…</button><button type="button" class="af-switch" id="af-sort" role="switch">Sort by Tool<i></i></button></span><span class="af-fc" aria-hidden="true"></span><span class="af-fr"><button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Parts whose outline has hollows (an L, a C, notches) are laid with one part in the hollow of the next, as close together as they go. Works with a bit and with a laser. Parts that are convex all round, like a rectangle or a circle, are not changed.">Nest<i></i></button><button type="button" id="af-go"></button></span></div>' +
       '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
-      '<div class="af-pickhead"><h2>Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
+      '<div class="af-pickhead"><h2 id="af-picktitle">Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
       '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
       '<label class="af-num"><input id="af-find" type="search" placeholder="Search File Manager" aria-label="Search File Manager"></label><span class="af-seen" id="af-seen"></span>' +
       '<input id="af-devfile" type="file" accept="' + KINDS + '" multiple hidden></div>' +
       '<div class="af-cols"><button type="button" id="af-s-name"></button><button type="button" id="af-s-size"></button><button type="button" id="af-s-time"></button><span></span></div>' +
       '<div class="af-list" id="af-list"></div>' +
+      '<div class="af-savebar" id="af-savebar" hidden><span>Name</span><label class="af-num"><input id="af-saveas" type="text" spellcheck="false" autocomplete="off" aria-label="Name to save the layout under" title="The name of the program to save. Click a folder above to save it there, or a file to save over it. A name like Signs/front makes the folder Signs."></label>' +
+      '<button type="button" id="af-savego">Save</button></div>' +
       '<div class="af-picknote"><span id="af-hereis"></span><span id="af-pickmsg" aria-live="polite"></span></div></div></div>';
     headline(); partsRow(); pickers();
     kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
@@ -3354,8 +3805,8 @@
     $('add').onclick = openPick;
     $('clear').onclick = clearAll;
     $('sort').setAttribute('aria-checked', byTool);
-    $('save').setAttribute('aria-checked', keepFile);
-    tap($('save'), function () { keepFile = !keepFile; $('save').setAttribute('aria-checked', keepFile); save(); });
+    tap($('fopen'), function () { openPicker('open'); });
+    tap($('fsave'), function () { if (!$('fsave').disabled) openPicker('save'); });
     tap($('sort'), function () { byTool = !byTool; $('sort').setAttribute('aria-checked', byTool); save(); });
     $('laser').setAttribute('aria-checked', laser);
     $('laser').title = appLaser ? "ncSender's Laser Mode is on, so AutoFit starts in laser mode: the parts are placed with their outlines touching, so only Gap is left between them. Switch it off here to allow for the bit's width again, for this time only." : $('laser').title;
@@ -3374,7 +3825,7 @@
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, saveToFileManager: keepFile, laser: laserSaved, nest: nested })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, recentLayouts: recent, saveFolder: saveDir })
     }).catch(function () {});
   }
 
@@ -3388,7 +3839,7 @@
   /** The material changed: forget bad areas that are no longer on it, then refill. */
   function changed() {
     if (auto) unpin();
-    undoTo = null;
+    undoTo = null; opened = null;
     reg = region();
     bad = bad.filter(onMat);
     save(); arrange();
@@ -3405,12 +3856,82 @@
     };
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', away, true);
+    // Delete (or Backspace) takes away the selected part, or all the picked ones; Ctrl+Z (Cmd+Z) puts them back. Not
+    // while a field is being typed in, a part is being dragged or a file dialog is open.
+    var keys = function (e) {
+      if (!alive()) { document.removeEventListener('keydown', keys); return; }
+      var el = e.target, typing = el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
+      if (typing || drag || e.altKey || !$('pick').hidden) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey) {
+        var list = pickMode || picks.length > 1 ? group() : parts.indexOf(sel) >= 0 ? [sel] : [];
+        if (!list.length) return;
+        e.preventDefault(); e.stopPropagation();
+        removeParts(list);
+      } else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey && canUndoRemove()) {
+        e.preventDefault(); e.stopPropagation();
+        undoRemove();
+      }
+    };
+    document.addEventListener('keydown', keys);
+    // The angle typed for the selected part, or for all the picked ones (each about its own middle): Enter or leaving the
+    // field turns them there; the up and down keys a step at a time. The parts the field was opened on are the ones
+    // turned, whatever is selected by the time the typing ends.
+    var ang = $('angle'), stepped = false, angFor = [], angParts = function () { return angFor.filter(function (p) { return parts.indexOf(p) >= 0 && canTurn(p); }); };
+    ang.addEventListener('focus', function () { angFor = angleParts(); stepped = false; });
+    ang.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === 'Escape') { ang.blur(); return; }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      var list = angParts(), by = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 15 : 1), v = parseFloat(ang.value);
+      if (!list.length) return;
+      if (isFinite(v) || !isNaN(angleOf(list))) {
+        // One angle for all of them: the one in the field, a step on.
+        if (!isFinite(v)) v = angleOf(list);
+        v = Math.round((v + by) * 10) / 10;
+        v = ((v % 360) + 360) % 360;
+        ang.value = parseFloat(v.toFixed(1));
+        list.forEach(function (p) { setTurn(p, v); });
+      } else {
+        // Each at its own angle ("mixed"): each a step on from where it is.
+        list.forEach(function (p) { setTurn(p, turnOf(p) + by); });
+      }
+      stepped = true;
+      turnedTo(list, false);
+    });
+    ang.addEventListener('change', function () {
+      var list = angParts(), v = parseFloat(ang.value);
+      stepped = false;
+      if (!list.length || !isFinite(v)) return;
+      list.forEach(function (p) { setTurn(p, v); });
+      turnedTo(list, true);
+    });
+    ang.addEventListener('blur', function () {
+      var list = angParts();
+      if (stepped && list.length) turnedTo(list, true);
+      stepped = false;
+      if (list.length) showAngle(list);
+      angFor = [];
+    });
     svg.addEventListener('pointerdown', function (e) {
       if (drag || e.button === 2) return;
       // A tap while a size is being typed only finishes the typing.
-      if ($('dims').contains(document.activeElement)) { document.activeElement.blur(); return; }
+      if ($('dims').contains(document.activeElement) || document.activeElement === $('angle')) { document.activeElement.blur(); return; }
       var g = e.target.closest('.af-item'), m = at(e);
       message = '';
+      // A part of the picked group, pressed without Shift or Ctrl: a drag moves every part of the group together, keeping
+      // their places to each other. A tap without moving is as before: in pick mode it lets the part go, else it selects
+      // only that part.
+      var on = g && g.dataset.p !== undefined ? parts[g.dataset.p] : null, gr = group();
+      if (on && gr.length > 1 && gr.indexOf(on) >= 0 && e.button === 0 && !(e.shiftKey || e.ctrlKey || e.metaKey)) {
+        clearTimeout(press); closeMenu(); spot = null;
+        var keepOut = parts.filter(function (p) { return gr.indexOf(p) < 0; });
+        drag = { many: gr, o: on, part: true, m0: m, id: e.pointerId, x: e.clientX, y: e.clientY,
+          from: gr.map(function (p) { return { x: p.x, y: p.y, q: p.q }; }),
+          els: gr.map(function (p) { return svg.querySelector('.af-item[data-p="' + parts.indexOf(p) + '"]'); }),
+          b: shape ? new AF.Board(fineShape(), reg, 0, bad, keepOut) : null };
+        svg.setPointerCapture(e.pointerId);
+        return;
+      }
       // Picking: a tap on a part (with Shift or Ctrl, or in pick mode) picks it or lets it go, a drag draws a box round parts to pick.
       if ((pickMode || e.shiftKey || e.ctrlKey || e.metaKey) && e.button === 0 && (!g || g.dataset.p !== undefined)) {
         clearTimeout(press); closeMenu();
@@ -3418,7 +3939,16 @@
         svg.setPointerCapture(e.pointerId);
         return;
       }
-      // The background (or any middle-button press): a tap picks a spot, a drag moves the zoomed drawing.
+      // A drag on the drawing off the parts draws a box: the parts whose middles are inside it are picked, in place of
+      // the ones picked before (with Shift or Ctrl they are added, above). A tap there picks a spot, as before. Zoomed in,
+      // the drawing is moved with the middle button, or with a finger on a touch screen.
+      if (!g && e.button === 0 && !(e.pointerType === 'touch' && zoom.s > 1)) {
+        clearTimeout(press); closeMenu();
+        drag = { band: true, fresh: true, id: e.pointerId, x: e.clientX, y: e.clientY, m0: m, on: null, base: [], tap: m };
+        svg.setPointerCapture(e.pointerId);
+        return;
+      }
+      // The background with the middle button (or a finger, zoomed in): a tap picks a spot, a drag moves the zoomed drawing.
       if (!g || e.button === 1) {
         if (e.button === 1) e.preventDefault();
         sel = null; spot = null;
@@ -3471,6 +4001,22 @@
         r.setAttribute('x', Math.min(ax, bx)); r.setAttribute('y', Math.min(ay, by)); r.setAttribute('width', Math.abs(bx - ax)); r.setAttribute('height', Math.abs(by - ay));
         return;
       }
+      if (drag.many) {
+        drag.moved = true; $('bed').classList.add('af-dragging');
+        var mg = at(e), f = drag.from, gdx = mg.x - drag.m0.x, gdy = mg.y - drag.m0.y;
+        var fx = f.map(function (c) { return c.x; }), fy = f.map(function (c) { return c.y; });
+        // The group as a whole is held so that the middles of its parts stay over the material, as one part is.
+        gdx = Math.min(reg.x1 - Math.max.apply(null, fx), Math.max(reg.x0 - Math.min.apply(null, fx), gdx));
+        gdy = Math.min(reg.y1 - Math.max.apply(null, fy), Math.max(reg.y0 - Math.min.apply(null, fy), gdy));
+        drag.many.forEach(function (p, i) {
+          p.x = f[i].x + gdx; p.y = f[i].y + gdy;
+          var el = drag.els[i];
+          if (!el) return;
+          el.setAttribute('transform', partAt(p));
+          if (drag.b) el.classList.toggle('af-bad', !drag.b.free(p.x, p.y, vqOf(p), p));
+        });
+        return;
+      }
       if (drag.pan) {
         drag.moved = true;
         if (zoom.s > 1) {
@@ -3511,6 +4057,7 @@
         var box = svg.querySelector('.af-band'), now = d.base.slice();
         if (box) box.remove();
         if (cancelled) { draw(); return; }
+        if (d.fresh && !d.moved) { picks = []; sel = null; spot = d.tap; draw(); return; }
         if (d.moved) {
           var m1 = at(e), x0 = Math.min(d.m0.x, m1.x), x1 = Math.max(d.m0.x, m1.x), y0 = Math.min(d.m0.y, m1.y), y1 = Math.max(d.m0.y, m1.y);
           parts.forEach(function (p) { if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && now.indexOf(p) < 0) now.push(p); });
@@ -3523,11 +4070,29 @@
         draw();
         return;
       }
+      if (d.many) {
+        if (cancelled) d.many.forEach(function (p, i) { p.x = d.from[i].x; p.y = d.from[i].y; });
+        else if (d.moved) {
+          d.many.forEach(function (p) { p.fixed = true; });
+          undoTo = null;
+          settleMany(d.many, d.from);
+          parts = AF.inOrder(parts); sel = d.o;
+        } else if (pickMode) {
+          picks = d.many.filter(function (p) { return p !== d.o; }); sel = picks.length ? picks[picks.length - 1] : null;
+        } else { picks = []; sel = d.o; }
+        draw();
+        return;
+      }
       if (d.pan) { if (!d.moved && !cancelled && d.tap) spot = d.tap; draw(); return; }
       if (d.turn) {
         $('bed').classList.remove('af-turning');
         if (cancelled) { d.o.q = d.turn.q0; if (d.turn.aa0) d.o.a = d.turn.aa0; else delete d.o.a; }
-        else if (d.moved) { d.o.fixed = true; undoTo = null; }
+        else if (d.moved) {
+          d.o.fixed = true; undoTo = null;
+          // Turned where it lies on another part, a bad area or over the edge: to the nearest spot where it is clear, as a
+          // part that is moved. With none near it, it stays where it is, shown red.
+          settle(d.o, { x: d.o.x, y: d.o.y, q: d.o.q });
+        }
         if (shape) { shape.tidy(); fineShape().tidy(); }
         draw();
         return;
@@ -3549,7 +4114,7 @@
       if (d.more && !d.moved && !cancelled) { spot = null; draw(); openMenu(d.o, d.more.x, d.more.y); return; }
       if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
       if (!d.part) { arrange(); return; }
-      d.o.fixed = true; undoTo = null; if (!d.o.a) settle(d.o, d.from); parts = AF.inOrder(parts); draw();
+      d.o.fixed = true; undoTo = null; settle(d.o, d.from); parts = AF.inOrder(parts); draw();
     };
     // The wheel zooms in on the point under the pointer.
     svg.addEventListener('wheel', function (e) {
@@ -3580,37 +4145,39 @@
       var sig = parts.map(function (p) { return [p.x.toFixed(2), p.y.toFixed(2), p.q, p.a || 0, p.skip ? 1 : 0].join(','); }).join(';');
       if (warned !== sig) {
         warned = sig;
-        message = hits + (hits === 1 ? ' part overlaps' : ' parts overlap') + ' something (red). Press Generate again to cut anyway.';
+        message = redNote = hits + (hits === 1 ? ' part overlaps' : ' parts overlap') + ' something (red). Press Generate again to cut anyway.';
         bar(true);
         return;
       }
     }
     busy = true; $('go').disabled = true;
-    var n = parts.filter(function (p) { return !p.skip; }).length;
-    // Named for the first program that is cut, and how many others come with it.
-    var used = items.filter(function (it, t) { return placed(t) > 0; }), lead = (used[0] || items[0]).source;
-    var out = lead.name.replace(/\.[^.]+$/, '') + (used.length > 1 ? '_plus' + (used.length - 1) : '') + '_autofit_' + n + '.nc';
-    var code = AF.generate(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.source.file || it.source.name; }), safeZ, byTool, items.map(function (it) { return it.scale; }), laser,
-      { mat: mat, gap: gap, edge: edge, nest: nested, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
-        extra: items.map(function (it) { return it.fill ? it.extra | 0 : 0; }), fit: items.map(function (it, t) { return it.fill && it.extra ? fitOf(it, t) : 0; }) });
+    // Loaded under the name it was saved as, when it is still the same; else under the name AutoFit gives it.
+    var made = program(), out = savedAs && savedAs.code === made.code ? base(savedAs.path) : made.name;
     fetch(BASE + '/api/gcode-files/load-temp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: code, filename: out, sourceFile: lead.file })
+      body: JSON.stringify({ content: made.code, filename: out, sourceFile: made.lead.file })
     }).then(function (r) {
       if (!r.ok) throw new Error();
       // What was made stays as it is: AutoFit opens again with this layout, and nothing moves until it is asked to.
       auto = false; lock(); syncAuto();
       remember(); window.__ncAutoFit.out = out;
-      if (!keepFile) { closeDialog(); return; }
-      // Saved before closing: a save still in flight would be abandoned.
-      return saveFile(out, code).then(closeDialog, function () {
-        busy = false; $('go').disabled = false; say('The program is loaded, but it could not be saved to File Manager.');
-      });
+      closeDialog();
     }).catch(function () { busy = false; $('go').disabled = false; say('The program could not be loaded. Try again.'); });
   }
 
-  /** Saves a result in File Manager > AutoFit. */
-  function saveFile(name, code) { return saveIn('AutoFit', name, code); }
+  /**
+   * The program to cut, as Generate makes it, with the layout in its header: its G-code, the first program cut, and a
+   * name for it (the first program, how many others come with it, and how many parts).
+   */
+  function program() {
+    var n = parts.filter(function (p) { return !p.skip; }).length;
+    var used = items.filter(function (it, t) { return placed(t) > 0; }), lead = (used[0] || items[0]).source;
+    var name = lead.name.replace(/\.[^.]+$/, '') + (used.length > 1 ? '_plus' + (used.length - 1) : '') + '_autofit_' + n + '.nc';
+    var code = AF.generate(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.source.file || it.source.name; }), safeZ, byTool, items.map(function (it) { return it.scale; }), laser,
+      { mat: mat, gap: gap, edge: edge, nest: nested, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
+        extra: items.map(function (it) { return it.fill ? it.extra | 0 : 0; }), fit: items.map(function (it, t) { return it.fill && it.extra ? fitOf(it, t) : 0; }) });
+    return { name: name, code: code, lead: lead };
+  }
 
   /** Saves in a folder of File Manager (none: the top one). A name already taken gets " (2)", " (3)"; nothing is overwritten. Gives the path it was saved at. */
   function saveIn(folder, name, code) {
@@ -3650,22 +4217,69 @@
       }
       var last = window.__ncAutoFit;
       if (last && last.out === job.filename) return last.source;
-      // A result saved in File Manager names the part it was made from.
-      var named = text.match(/^\(Source: (.*)\)\s*$/m), tries = [job.sourceFile, named && named[1]].filter(Boolean);
-      var layout = AF.readLayout(text);
-      var rest = [], counts = (((text.match(/^\(Quantities: (.*)\)\s*$/m) || [])[1]) || '').split(',').map(Number);
-      var sizes = (((text.match(/^\(Scales: (.*)\)\s*$/m) || [])[1]) || '').split(',').map(Number);
-      text.replace(/^\(Source: (.*)\)\s*$/gm, function (m, path) { rest.push(path); return m; });
-      rest.shift();
-      var next = function () {
-        var path = tries.shift();
-        if (!path) return Promise.reject(new Error('result'));
+      return sourcesOf(text, [job.sourceFile]);
+    });
+  }
+  /**
+   * The programs an AutoFit result was made from: the first one, read from File Manager (from one of the paths in
+   * tries, or else the path its header names), with the result's layout, counts and sizes, and the paths of the others.
+   * Fails with 'result' when the first one cannot be found.
+   */
+  function sourcesOf(text, tries) {
+    var named = text.match(/^\(Source: (.*)\)\s*$/m);
+    tries = tries.concat([named && named[1]]).filter(Boolean);
+    var layout = AF.readLayout(text);
+    var rest = [], counts = (((text.match(/^\(Quantities: (.*)\)\s*$/m) || [])[1]) || '').split(',').map(Number);
+    var sizes = (((text.match(/^\(Scales: (.*)\)\s*$/m) || [])[1]) || '').split(',').map(Number);
+    text.replace(/^\(Source: (.*)\)\s*$/gm, function (m, path) { rest.push(path); return m; });
+    rest.shift();
+    var next = function () {
+      var path = tries.shift();
+      if (!path) return Promise.reject(new Error('result'));
+      return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (f) {
+        if (typeof f.content !== 'string' || /^\s*\(AutoFit: /.test(f.content)) throw new Error();
+        return { name: base(path), file: path, content: f.content, rest: rest, counts: counts, sizes: sizes, layout: layout };
+      }).catch(next);
+    };
+    return next();
+  }
+
+  /**
+   * The programs of src (see sourcesOf) in the list, which is empty. A result: the material and settings of its layout
+   * come first (the size of a part depends on laser mode), then its programs with their counts and sizes, then every part
+   * where it was cut, with Auto-arrange off. A plain program: one, on Fill. What could not be done is said in message.
+   */
+  function restoreFrom(src) {
+    var lay = src.layout && useLayout(src.layout) ? src.layout : null;
+    var made = makeItem(src);
+    if (made.error) { message = src.name + ': ' + made.error; return Promise.resolve(); } // items stays empty: the parts are added by hand
+    origin = src; items = [made.item];
+    // The count and size of a program: from the layout of a result; from its header's counts when that is all there is; else one program fills the material, as AutoFit always did.
+    var setup = function (it, j) {
+      if (lay) { var pr = lay.programs[j]; it.fill = pr.fill; it.qty = pr.fill && pr.qty < 1 ? 1 : pr.qty; it.extra = pr.extra || 0; it.base = pr.extra ? pr.fit : undefined; sizeTo(it, pr.scale); return; }
+      if (src.counts && src.counts[j] > 0) it.qty = src.counts[j]; else if (j === 0) it.fill = true;
+      if (src.sizes) sizeTo(it, src.sizes[j]);
+    };
+    setup(items[0], 0);
+    // A result made of several programs: the others come back too.
+    return (src.rest || []).reduce(function (p, path, i) {
+      return p.then(function () {
         return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (f) {
-          if (typeof f.content !== 'string' || /^\s*\(AutoFit: /.test(f.content)) throw new Error();
-          return { name: base(path), file: path, content: f.content, rest: rest, counts: counts, sizes: sizes, layout: layout };
-        }).catch(next);
-      };
-      return next();
+          var more = typeof f.content === 'string' && makeItem({ name: base(path), file: path, content: f.content });
+          if (more && more.item) { setup(more.item, i + 1); items.push(more.item); }
+        }).catch(function () {});
+      });
+    }, Promise.resolve()).then(function () {
+      if (!lay) return;
+      // Every part where it was cut, and Auto-arrange off: nothing moves until it is asked to.
+      makeShape();
+      if (items.length !== lay.programs.length) { message = 'Some of the programs this was made from could not be found, so the parts are laid out again.'; return; }
+      reg = region();
+      parts = lay.parts.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: true, skip: !!p.skip }; });
+      bad = lay.bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; });
+      auto = false;
+      if (allFit()) restored = true;
+      else message = 'Some parts no longer fit where they were cut (they overlapped, or the program or the bit changed), so those are put elsewhere.';
     });
   }
 
@@ -3683,7 +4297,8 @@
     if (savedConfig && savedConfig.gap >= 0 && typeof savedConfig.gap === 'number') gap = savedConfig.gap;
     if (savedConfig && savedConfig.edge >= 0 && typeof savedConfig.edge === 'number') edge = savedConfig.edge;
     if (savedConfig && savedConfig.sortByTool === false) byTool = false;
-    keepFile = !!(savedConfig && savedConfig.saveToFileManager);
+    if (savedConfig && Array.isArray(savedConfig.recentLayouts)) recent = savedConfig.recentLayouts.filter(function (p) { return typeof p === 'string' && p; }).slice(0, 8);
+    if (savedConfig && typeof savedConfig.saveFolder === 'string') saveDir = savedConfig.saveFolder;
     // The laser switch starts on when ncSender's own Laser Mode is on; otherwise it is as it was left here.
     appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser || laserSaved;
     nested = !!(savedConfig && savedConfig.nest);
@@ -3710,38 +4325,8 @@
       var again = left && last.source.name === src.name && last.source.content === src.content;
       // The same program as last time.
       if (again) { resume(); return; }
-      // A program AutoFit made says how it was laid out. The material and settings come first: the size of a part depends on laser mode.
-      var lay = src.layout && useLayout(src.layout) ? src.layout : null;
-      var made = makeItem(src);
-      if (made.error) { message = src.name + ': ' + made.error; return; } // items stays empty: the parts are added by hand
-      origin = src; items = [made.item];
-      // The count and size of a program: from the layout of a result; from its header's counts when that is all there is; else one program fills the material, as AutoFit always did.
-      var setup = function (it, j) {
-        if (lay) { var pr = lay.programs[j]; it.fill = pr.fill; it.qty = pr.fill && pr.qty < 1 ? 1 : pr.qty; it.extra = pr.extra || 0; it.base = pr.extra ? pr.fit : undefined; sizeTo(it, pr.scale); return; }
-        if (src.counts && src.counts[j] > 0) it.qty = src.counts[j]; else if (j === 0) it.fill = true;
-        if (src.sizes) sizeTo(it, src.sizes[j]);
-      };
-      setup(items[0], 0);
-      // A result made of several programs: the others come back too.
-      return (src.rest || []).reduce(function (p, path, i) {
-        return p.then(function () {
-          return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (f) {
-            var more = typeof f.content === 'string' && makeItem({ name: base(path), file: path, content: f.content });
-            if (more && more.item) { setup(more.item, i + 1); items.push(more.item); }
-          }).catch(function () {});
-        });
-      }, Promise.resolve()).then(function () {
-        if (!lay) return;
-        // Every part where it was cut, and Auto-arrange off: nothing moves until it is asked to.
-        makeShape();
-        if (items.length !== lay.programs.length) { message = 'Some of the programs this was made from could not be found, so the parts are laid out again.'; return; }
-        reg = region();
-        parts = lay.parts.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: true, skip: !!p.skip }; });
-        bad = lay.bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; });
-        auto = false;
-        if (allFit()) restored = true;
-        else message = 'Some parts no longer fit where they were cut (they overlapped, or the program or the bit changed), so those are put elsewhere.';
-      });
+      // A program AutoFit made says how it was laid out: its programs, material, settings and parts come back.
+      return restoreFrom(src);
     }).then(function () {
       if (!alive()) return;
       makeShape();
