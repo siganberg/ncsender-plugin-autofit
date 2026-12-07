@@ -4813,6 +4813,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var box = $('list'), q = $('find').value.trim().toLowerCase(), rows = rowsOf(tree, 0, q, []), saving = pickAs === 'save', opening = pickAs === 'open';
     var shown = rows.filter(function (r) { return !r.n.folder; }).length, cur = saving ? saveDir : opening ? null : here;
     box.textContent = '';
+    var fresh = rows.filter(function (r) { return !r.n.folder && !r.n.layout && !items.some(function (i) { return i.source.file === r.n.path; }); });
+    $('addall').hidden = !(pickAs === 'add' && q && fresh.length > 1); $('addall').textContent = 'Add all ' + fresh.length;
+    $('addall').onclick = function () { addAll(fresh.map(function (r) { return r.n; })); };
     $('seen').textContent = q ? 'Showing ' + shown + ' of ' + fileCount + ' files' : fileCount + (fileCount === 1 ? ' file' : ' files');
     whereLine();
     [['name', 'Name'], ['size', 'Size'], ['time', 'Date Modified']].forEach(function (c) {
@@ -4900,6 +4903,29 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     });
     if (as === 'save') { var f = $('saveas'), dot = f.value.lastIndexOf('.'); f.focus(); f.setSelectionRange(0, dot > 0 ? dot : f.value.length); }
     else $('find').focus();
+  }
+  /** Every file the search shows, added as parts at once: all read first, then the layout is made once, not after each. */
+  function addAll(files) {
+    var todo = files.filter(function (f) { return !reading[f.path]; });
+    if (!todo.length) return;
+    todo.forEach(function (f) { reading[f.path] = true; });
+    $('addall').disabled = true; pickMsg('Reading ' + todo.length + ' programs');
+    Promise.all(todo.map(function (f) {
+      return getJson('/api/gcode-files/file?path=' + encodeURIComponent(f.path)).then(function (r) { return typeof r.content === 'string' ? { f: f, content: r.content } : { f: f, bad: true }; }, function () { return { f: f, bad: true }; });
+    })).then(function (got) {
+      var added = 0, bad = [];
+      got.forEach(function (g) {
+        delete reading[g.f.path];
+        if (g.bad || /^\s*\(AutoFit: /.test(g.content)) { bad.push(g.f.name + (g.bad ? ' could not be read' : ' is a saved layout')); return; }
+        var made = makeItem({ name: g.f.name, file: g.f.path, content: g.content });
+        if (made.error) { bad.push(g.f.name + ': ' + made.error); return; }
+        items.push(made.item); added++;
+      });
+      $('addall').disabled = false;
+      if (added) itemsChanged();
+      listFiles();
+      pickMsg('Added ' + added + (added === 1 ? ' program' : ' programs') + (bad.length ? '. ' + bad.length + ' not added: ' + bad.slice(0, 3).join('; ') + (bad.length > 3 ? '…' : '') : '.'), bad.length > 0 && !added);
+    });
   }
   function addFile(f) {
     var have = items.filter(function (i) { return i.source.file === f.path; })[0];
@@ -5140,7 +5166,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
       '<div class="af-pickhead"><h2 id="af-picktitle">Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
       '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
-      '<label class="af-num"><input id="af-find" type="search" placeholder="Search File Manager" aria-label="Search File Manager"></label><span class="af-seen" id="af-seen"></span>' +
+      '<label class="af-num"><input id="af-find" type="search" placeholder="Search File Manager" aria-label="Search File Manager"></label><span class="af-seen" id="af-seen"></span><button type="button" id="af-addall" hidden title="Add every program the search shows, each as a new part. Ones already on the list are left as they are.">Add all</button>' +
       '<input id="af-devfile" type="file" accept="' + KINDS + '" multiple hidden></div>' +
       '<div class="af-cols"><button type="button" id="af-s-name"></button><button type="button" id="af-s-size"></button><button type="button" id="af-s-time"></button><span></span></div>' +
       '<div class="af-list" id="af-list"></div>' +
