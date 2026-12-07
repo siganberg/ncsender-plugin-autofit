@@ -248,6 +248,17 @@
   #af-root .af-picknote { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 8px 16px; border-top: 1px solid var(--af-line); font-size: 13px; color: var(--color-text-secondary); }
   #af-root .af-picknote [data-bad] { color: #d64545; }
   #af-root .af-nothing { padding: 28px 12px; text-align: center; color: var(--color-text-secondary); }
+  /* A tall window (the Pi turned upright): the parts lie in a strip over the drawing, so the drawing keeps the width,
+     and the controls stay at its right as in a wide window. */
+  @media (orientation: portrait) and (min-width: 901px) {
+    #af-root .af-mid { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+    #af-root .af-parts { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: stretch; border-right: 0; border-bottom: 1px solid var(--af-line); max-height: 150px; }
+    #af-root .af-phead { flex: 0 0 250px; border-bottom: 0; border-right: 1px solid var(--af-line); }
+    #af-root .af-plist { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
+    #af-root .af-plist .af-chip { flex: 0 0 330px; }
+    #af-root .af-left { grid-column: 1; grid-row: 2; }
+    #af-root .af-side { grid-column: 2; grid-row: 2; }
+  }
   @media (max-width: 900px) {
     #af-root { height: auto; min-height: 100vh; overflow-y: auto; }
     #af-root .af-mid { display: block; flex: none; }
@@ -2547,44 +2558,69 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
      * The smallest rectangle that holds the counted parts, found by trying sizes with arrange.
      * o: { shape, jobs (every qty a number), bad, solve: 'x' | 'y' | 'both', X, Y (the side that stays), maxX, maxY (machine travel), time (ms) }.
      * Returns { x, y, ok, partial, error }: ok when every part fits at that size; partial when time ran out.
+     * A layout that fits on a board also fits on the box its parts use, so every try that works moves the upper end of
+     * the search down to that box, and the search for the next depth starts from the width the one before it needed.
      */
     function fitStock(o) {
-      var jobs = o.jobs, shape = o.shape, until = Date.now() + (o.time || 4000), total = 0, partial = false;
+      var jobs = o.jobs, shape = o.shape, until = Date.now() + (o.time || 4000), total = 0, partial = false, edge = shape.edge, tol = o.tol || 1;
       for (var j = 0; j < jobs.length; j++) { if (!(jobs[j].qty < Infinity)) return { error: 'fill' }; total += jobs[j].qty; }
       if (!total) return { error: 'none' };
-      var mx = o.maxX > 0 ? o.maxX : Infinity, my = o.maxY > 0 ? o.maxY : Infinity, edge = shape.edge;
-      var holds = function (X, Y) {
-        var l = arrange({ shape: shape, X: X, Y: Y, bad: o.bad || [], keep: [], jobs: jobs, budget: 40 }), n = jobs.map(function () { return 0; });
-        l.forEach(function (p) { if (!p.skip) n[p.q >> 2]++; });
-        return jobs.every(function (b, t) { return n[t] >= b.qty; });
+      var mx = o.maxX > 0 ? o.maxX : Infinity, my = o.maxY > 0 ? o.maxY : Infinity, seen = {};
+      // The least area the parts can use: their own (the hull's, when they are packed by hulls).
+      var area = 0;
+      jobs.forEach(function (b, t) {
+        var pcs = shape.pc && shape.pc[4 * t], a = 0;
+        if (pcs) pcs.forEach(function (pc) { a += Math.abs(area2(pc.v)) / 2; }); else a = Math.abs(area2(shape.outlineOf(4 * t))) / 2;
+        area += a * b.qty;
+      });
+      var probe = function (X, Y) {
+        var key = Math.round(X * 4) + ',' + Math.round(Y * 4);
+        if (key in seen) return seen[key];
+        var l = arrange({ shape: shape, X: X, Y: Y, bad: o.bad || [], keep: [], jobs: jobs, budget: 20 }), n = jobs.map(function () { return 0; }), ex = 0, ey = 0;
+        l.forEach(function (p) {
+          if (p.skip) return;
+          n[p.q >> 2]++;
+          var h = shape.h[shape.vq(p)];
+          ex = Math.max(ex, p.x + h[0] + edge); ey = Math.max(ey, p.y + h[N / 4] + edge);
+        });
+        return (seen[key] = jobs.every(function (b, t) { return n[t] >= b.qty; }) ? { x: Math.min(X, ex), y: Math.min(Y, ey) } : null);
       };
-      // The least X that holds the parts on a board Y deep (or Y on one X wide): a search between a size that does not and one that does.
-      var least = function (fixed, alongX) {
-        var cap = alongX ? mx : my, ok = function (v) { return alongX ? holds(v, fixed) : holds(fixed, v); };
-        var hi = Math.min(cap, 2 * shape.far + 2 * edge);
-        while (!ok(hi)) { if (hi >= cap || Date.now() > until) return null; hi = Math.min(cap, hi * 2); }
-        var lo = Math.max(1, hi / 2) - 1;
-        if (hi * 2 > cap && hi < cap) lo = hi / 2;
-        for (var i = 0; i < 16 && hi - lo > 0.5; i++) {
+      // The least width (alongX) or depth that holds the parts when the other side is `fixed`, not below `from`.
+      var least = function (fixed, alongX, from, step) {
+        var cap = alongX ? mx : my, at = function (v) { return alongX ? probe(v, fixed) : probe(fixed, v); }, used = function (r) { return alongX ? r.x : r.y; };
+        var lo = Math.max(1, from || 0, area / fixed * 0.9 - 1), hi = Math.min(cap, Math.max(lo * 1.15, 2 * shape.far + 2 * edge)), r = at(hi);
+        while (!r) {
+          if (hi >= cap || Date.now() > until) return null;
+          lo = hi; hi = Math.min(cap, hi * 1.5); r = at(hi);
+        }
+        hi = used(r);
+        while (hi - lo > (step || tol)) {
           if (Date.now() > until) { partial = true; break; }
-          var m = (lo + hi) / 2;
-          if (ok(m)) hi = m; else lo = m;
+          var m = (lo + hi) / 2, q = at(m);
+          if (q) hi = used(q); else lo = m;
         }
         return hi;
       };
       if (o.solve === 'x') { var x = least(o.Y, true); return x === null ? { x: mx, y: o.Y, ok: false } : { x: x, y: o.Y, ok: true, partial: partial }; }
       if (o.solve === 'y') { var y = least(o.X, false); return y === null ? { x: o.X, y: my, ok: false } : { x: o.X, y: y, ok: true, partial: partial }; }
-      // Both: a handful of depths, the best shape by area; with the same area, the longer along X.
-      var ymin = Infinity;
-      for (var q = 0; q < shape.h.length; q++) ymin = Math.min(ymin, shape.h[q][N / 4] + shape.h[q][3 * N / 4] + 2 * edge);
-      var ymax = Math.min(my, Math.max(ymin * 3, (shape.far * 2 + 2 * edge) * Math.ceil(Math.sqrt(total)) * 1.5)), best = null, tries = 10;
-      for (var k = 0; k < tries; k++) {
+      // Both: from the deepest board down, a handful of depths. The least width only grows as the depth shrinks, so each
+      // search starts from the last; the best shape by area wins, and with the same area the longer along X.
+      var ymin = Infinity, q;
+      for (q = 0; q < shape.h.length; q++) ymin = Math.min(ymin, shape.h[q][N / 4] + shape.h[q][3 * N / 4] + 2 * edge);
+      var ymax = Math.min(my, Math.max(ymin * 3, (shape.far * 2 + 2 * edge) * Math.ceil(Math.sqrt(total)) * 1.5)), best = null, tries = 6, from = 0, coarse = 3;
+      for (var k = tries - 1; k >= 0; k--) {
         if (Date.now() > until) { partial = true; break; }
-        var yy = ymin + (ymax - ymin) * k / (tries - 1), xx = least(yy, true);
+        var yy = ymin + (ymax - ymin) * k / (tries - 1);
+        if (best && yy * from >= best.x * best.y * 1.02) continue; // narrower than this can't be smaller
+        var xx = least(yy, true, from, coarse);
         if (xx === null) continue;
+        from = Math.max(from, xx);
         if (!best || xx * yy < best.x * best.y * 0.995 || (xx * yy <= best.x * best.y * 1.005 && xx > best.x)) best = { x: xx, y: yy };
       }
-      return best ? { x: best.x, y: best.y, ok: true, partial: partial } : { x: mx, y: my, ok: false };
+      if (!best) return { x: mx, y: my, ok: false };
+      // The depths were tried coarsely; the one that won is searched again closely.
+      var fine = least(best.y, true, Math.max(from - 1, best.x - 2 * coarse));
+      return { x: fine === null ? best.x : Math.min(best.x, fine), y: best.y, ok: true, partial: partial };
     }
 
     /**
