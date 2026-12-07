@@ -4760,7 +4760,10 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (!alive()) return;
       makeShape();
       page();
-      if (restored) keepLayout(); else arrange();
+      if (restored) keepLayout();
+      // Fit stock to parts was left on: a program that is new here gets a stock for its count (one, unless its header says more).
+      else if (fitActive() && items.length) { reg = region(); noFill(); partsRow(); sizeStock(); }
+      else arrange();
     });
   }).catch(function (e) {
     if (!alive()) return;
