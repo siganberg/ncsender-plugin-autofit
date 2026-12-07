@@ -3303,7 +3303,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     }
 
     /**
-     * How much of its convex hull the part type t fills (1: solid, a disc or a rectangle; low: an L, a comb). Parts at 0.85 or
+     * How much of its convex hull the part type t fills (1: solid, a disc or a rectangle; low: an L, a comb). Parts at 0.7 or
      * more have no hollow worth nesting into, so a layout by their hulls is as good and much quicker.
      */
     function solidity(shape, t) {
@@ -3499,14 +3499,10 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     reg = region();
     var info = {}, keep = parts.filter(function (p) { return p.fixed; }), js = jobs(), how = angles ? AF.arrangeAngles : AF.arrange;
     // Parts that are solid (discs, ornaments with a bumpy edge) have no hollows worth nesting into: they are laid out by
-    // their hulls first, and the nested layout (several times slower on 36 intricate parts) is tried only when that
-    // leaves a count short.
-    var solid = !!shape && nested && !!shape.pc && items.every(function (it, t) { return AF.solidity(shape, t) >= 0.85; }), first = null;
-    if (solid) {
-      var i0 = {}, l0 = how({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: i0 });
-      var short = js.some(function (j, t) { return j.qty !== Infinity && l0.filter(function (p) { return p.q >> 2 === t && !p.skip; }).length < j.qty; });
-      if (!short) first = { list: l0, info: i0 };
-    }
+    // their hulls only: the nested layout is 2 to 5 times slower and, on the 19 laser ornaments tried (about 100 mm
+    // discs, solidity 0.77 to 1 with a 6.35 mm bit), never held more parts than the hulls (sometimes fewer).
+    var solid = !!shape && nested && !!shape.pc && items.every(function (it, t) { return AF.solidity(shape, t) >= 0.7; }), first = null;
+    if (solid) { var i0 = {}; first = { list: how({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: i0 }), info: i0 }; }
     if (first) { parts = first.list; info = first.info; }
     else parts = shape ? how({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info }) : [];
     // Nest tries to put parts in each other's hollows. Parts that are round, or nearly, with a bumpy edge have

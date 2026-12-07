@@ -1726,3 +1726,14 @@ test('review fixes 2: with the hull as the only test, parts kept in place stay i
   const kept = lay.map(p => ({ ...p, fixed: true })), again = AF.arrange({ shape: hullShape, fine, X: 900, Y: 600, bad: [], keep: kept, jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 60 });
   kept.forEach((p, i) => assert.ok(again.some(q => Math.abs(q.x - p.x) < 1e-6 && Math.abs(q.y - p.y) < 1e-6 && q.q === p.q), `kept part ${i} stays`));
 });
+
+test('solidity: a disc with a bumpy edge is solid, a pushstick is not', () => {
+  const box = read('G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-2 F300\nG1 X100 Y0 F900\nX100 Y60\nX0 Y60\nX0 Y0\nG0 Z5\nM30'), fb = AF.scaled(box, 1, false);
+  assert.equal(AF.solidity(new AF.Shape([fb.h], 3, 3, [fb.nest]), 0), 1, 'a convex part has no hollows');
+  // a gear-like disc: radius 40 with 14 shallow lobes
+  let g = 'G21 G90\nG0 Z5\nG0 X40 Y0\nG1 Z-2 F300\n';
+  for (let i = 1; i <= 720; i++) { const a = i / 720 * 2 * Math.PI, r = 40 - 3 * Math.abs(Math.sin(7 * a)); g += `G1 X${(r * Math.cos(a)).toFixed(3)} Y${(r * Math.sin(a)).toFixed(3)} F800\n`; }
+  const disc = AF.scaled(read(g + 'G0 Z5\nM30'), 1, false), sd = new AF.Shape([disc.h], 3, 3, [disc.nest]);
+  assert.ok(AF.solidity(sd, 0) >= 0.7, 'a bumpy disc is solid: ' + AF.solidity(sd, 0));
+  assert.ok(AF.hullArea(sd, 0) > 4000);
+});
