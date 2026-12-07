@@ -2645,6 +2645,15 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
      * most parts wins, and with the same number the one that uses the least of the material. Only for one program and
      * with no part kept in place. The parts come back as quarter turns q with the base angle as their turn a.
      */
+    /** A layout made with the part turned a base angle: each part's turn is quarter turns and 0 to 90 degrees on top, as a hand turn is, so a saved layout reads back. */
+    function turnBy(list, deg) {
+      return list.map(function (p) {
+        var a = (p.a || 0) + deg, k = Math.floor(a / 90);
+        p.a = Math.round((a - 90 * k) * 1e6) / 1e6 || undefined;
+        p.q = (p.q & ~3) | (((p.q & 3) + k + 4) & 3);
+        return p;
+      });
+    }
     function arrangeAngles(o, max) {
       var jobs = o.jobs || [{ type: 0, qty: Infinity, canRotate: o.canRotate }], R = o.region || rect(o.X, o.Y), best = null;
       var base = arrange(o), quick = Math.min(o.budget || 250, 100);
@@ -2660,17 +2669,99 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         ox.shape = sh; ox.budget = quick; ox.info = o.info ? {} : undefined; if (o.fine) ox.fine = o.fine.rotated(deg);
         var list = arrange(ox), u = used(list, sh);
         if (list.length > best.n || (list.length === best.n && u < best.u - 0.002)) {
-          best = { list: list.map(function (p) {
-            // The turn is kept as quarter turns and 0 to 90 degrees on top, as a hand turn is, so a saved layout reads back.
-            var a = (p.a || 0) + deg, k = Math.floor(a / 90);
-            p.a = Math.round((a - 90 * k) * 1e6) / 1e6 || undefined;
-            p.q = (p.q & ~3) | (((p.q & 3) + k + 4) & 3);
-            return p;
-          }), n: list.length, u: u, info: ox.info };
+          best = { list: turnBy(list, deg), n: list.length, u: u, info: ox.info };
         }
       });
       if (o.info && best.info) o.info.base = best.info.base;
       return best.list;
+    }
+
+    /**
+     * The largest empty rectangle (mm2) the parts of a layout leave on the material: the biggest piece that could still be
+     * cut from, found on a coarse grid. Parts count by their real outline (their convex pieces, bit included), omitted
+     * parts are not there, and so is whatever lies off the material.
+     */
+    function emptyArea(shape, R, bad, list) {
+      var W = R.x1 - R.x0, H = R.y1 - R.y0, c = Math.max(4, Math.max(W, H) / 220), nx = Math.ceil(W / c), ny = Math.ceil(H / c), g = new Uint8Array(nx * ny), i, j;
+      if (R.pts) for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) if (!inside(R, R.x0 + (i + 0.5) * c, R.y0 + (j + 0.5) * c)) g[j * nx + i] = 1;
+      (list || []).forEach(function (p) {
+        if (p.skip) return;
+        shape.piecesOf(shape.vq(p)).forEach(function (pc) {
+          var V = pc.v, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          V.forEach(function (v) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); });
+          var ia = Math.max(0, Math.floor((p.x + x0 - pc.r - R.x0) / c)), ib = Math.min(nx - 1, Math.ceil((p.x + x1 + pc.r - R.x0) / c)), ja = Math.max(0, Math.floor((p.y + y0 - pc.r - R.y0) / c)), jb = Math.min(ny - 1, Math.ceil((p.y + y1 + pc.r - R.y0) / c));
+          for (j = ja; j <= jb; j++) for (i = ia; i <= ib; i++) {
+            var x = R.x0 + (i + 0.5) * c - p.x, y = R.y0 + (j + 0.5) * c - p.y, inn = true, best = Infinity;
+            for (var e = 0; e < V.length; e++) {
+              var a = V[e], b = V[(e + 1) % V.length], ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey || 1e-12;
+              if (ex * (y - a.y) - ey * (x - a.x) < 0) inn = false;
+              var f = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / l2));
+              best = Math.min(best, Math.hypot(x - a.x - f * ex, y - a.y - f * ey));
+            }
+            if (inn || best <= pc.r) g[j * nx + i] = 1;
+          }
+        });
+      });
+      (bad || []).forEach(function (b) {
+        for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) if (Math.hypot(R.x0 + (i + 0.5) * c - b.x, R.y0 + (j + 0.5) * c - b.y) <= b.r) g[j * nx + i] = 1;
+      });
+      // The largest rectangle of empty cells, row by row (a histogram of the empty run above each cell).
+      var h = new Int32Array(nx), best = 0;
+      for (j = 0; j < ny; j++) {
+        for (i = 0; i < nx; i++) h[i] = g[j * nx + i] ? 0 : h[i] + 1;
+        var st = [];
+        for (i = 0; i <= nx; i++) {
+          var cur = i < nx ? h[i] : 0;
+          while (st.length && h[st[st.length - 1]] >= cur) {
+            var top = st.pop(), left = st.length ? st[st.length - 1] + 1 : 0;
+            best = Math.max(best, h[top] * (i - left));
+          }
+          st.push(i);
+        }
+      }
+      return best * c * c;
+    }
+
+    /** One base angle tried: the layout with the part turned deg degrees, its turns as quarter turns and a. */
+    function layoutAtAngle(o, deg, budget) {
+      var sh = deg ? o.shape.rotated(deg) : o.shape, ox = Object.create(o);
+      ox.shape = sh; ox.budget = budget; ox.info = o.info ? {} : undefined;
+      if (deg && o.fine) ox.fine = o.fine.rotated(deg);
+      var list = arrange(ox);
+      return { deg: deg, list: deg ? turnBy(list, deg) : list, info: ox.info };
+    }
+
+    /**
+     * A search over base angles that can be taken a step at a time (a worker, or time left over): the part's straight
+     * sides first, then every 15 degrees, then closer round the best two, then closer still round the best. next()
+     * runs one angle and returns { deg, list, n, empty }, or null when there is nothing left to try. A layout is better
+     * with more parts, then with a larger empty rectangle left over. For one program, with rotation allowed.
+     */
+    function angleSearch(o) {
+      var R = o.region || rect(o.X, o.Y), todo = [0].concat(sideAngles(o.shape, 0, 3)), done = [], stage = 0, results = [];
+      var norm = function (d) { d = ((d % 90) + 90) % 90; return Math.round((d > 45 ? d - 90 : d) * 100) / 100; };
+      var seen = function (d) { return done.concat(todo).some(function (x) { return Math.abs(x - d) < 0.4 || Math.abs(Math.abs(x - d) - 90) < 0.4; }); };
+      var better = function (a, b) { return a.n > b.n || (a.n === b.n && a.empty > b.empty * 1.001); };
+      var plan = function () {
+        var top = results.slice().sort(function (a, b) { return better(a, b) ? -1 : better(b, a) ? 1 : 0; });
+        var add = function (d) { d = norm(d); if (Math.abs(d) >= 0.5 && !seen(d)) todo.push(d); };
+        if (stage === 0) [15, 30, 45, 60, 75].forEach(add);
+        else if (stage === 1) top.slice(0, 2).forEach(function (r) { [-5, 5, -2.5, 2.5].forEach(function (d) { add(r.deg + d); }); });
+        else if (stage === 2) top.slice(0, 1).forEach(function (r) { [-1.5, 1.5, -0.75, 0.75].forEach(function (d) { add(r.deg + d); }); });
+        stage++;
+      };
+      return {
+        next: function () {
+          while (!todo.length && stage < 3) plan();
+          if (!todo.length) return null;
+          var deg = todo.shift(), r = layoutAtAngle(o, deg, o.budget || 300);
+          done.push(deg);
+          var out = { deg: deg, list: r.list, info: r.info, n: r.list.length, empty: emptyArea(o.shape, R, o.bad, r.list) };
+          results.push(out);
+          return out;
+        },
+        better: better
+      };
     }
 
     /** Cutting order: always on to the nearest part, starting at X0 Y0. */
@@ -3133,7 +3224,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       return pts;
     }
 
-    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
+    return { homeOf: homeOf, square: square, tidy: tidy, dragCorner: dragCorner, addStep: addStep, setSide: setSide, rect: rect, polygon: polygon, circle: circle, selfCrossing: selfCrossing, limitStock: limitStock, fitStock: fitStock, inside: inside, readProgram: readProgram, thin: thin, compatible: compatible, scaled: scaled, Shape: Shape, Board: Board, arrange: arrange, arrangeAngles: arrangeAngles, sideAngles: sideAngles, emptyArea: emptyArea, angleSearch: angleSearch, inOrder: inOrder, clashes: clashes, number: number, readLayout: readLayout, generate: generate, outline: outline, nestOutline: nestOutline, MAX_PARTS: MAX_PARTS };
   })();
   // ==== core end ====
 
@@ -3367,6 +3458,81 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     syncAuto(); draw();
   }
   /** On request: all the parts afresh. Auto-arrange, if it is off, stays off, so the new layout stays as it is. */
+  // ---------------------------------------------------------------- a better layout, found while nothing is touched
+
+  /**
+   * While the dialog is left alone, a worker tries more base angles than Arrange again does (the part's straight sides,
+   * then every 15 degrees, then closer round the best) and, when one gives clearly more parts or a clearly larger empty
+   * rectangle on the material, says so under the drawing: Apply, or Dismiss. It never changes the layout by itself, is
+   * dropped as soon as anything changes, and stops when the machine is busy or the dialog is hidden.
+   */
+  var sug = { worker: null, sig: '', idle: Date.now(), ran: '', best: null, now: null, found: null, off: false };
+  function coreSource() {
+    var all = [].map.call(document.scripts, function (t) { return t.textContent; }).join('\n'), a = all.indexOf('// ==== core ' + 'start'), b = all.indexOf('// ==== core ' + 'end');
+    return a >= 0 && b > a ? all.slice(a, b) : null;
+  }
+  function sugSignature() {
+    return JSON.stringify([mat, gap, edge, nested, rotating, laser, bad.map(function (b) { return [b.x, b.y, b.r]; }), items.map(function (it) { return [it.source.name, it.qty, it.fill, it.extra, it.scale]; }),
+      parts.map(function (p) { return [Math.round(p.x * 10), Math.round(p.y * 10), p.q, p.a || 0, p.skip ? 1 : 0, p.fixed ? 1 : 0]; })]);
+  }
+  /** Is there a layout worth looking for another of? One program, rotation allowed, laid out by AutoFit, nothing running. */
+  function sugWanted() {
+    return !sug.off && !document.hidden && items.length === 1 && rotating && items[0].prog.canRotate && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
+      !parts.some(function (p) { return p.fixed || p.skip; }) && !/running|tool|prob|homing|alarm|hold|jog/i.test(sender) && !drag;
+  }
+  function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } }
+  function sugDrop() { sugStop(); sug.found = null; sug.best = null; sug.ran = ''; if (sug.hadFound) { sug.hadFound = false; bar(true); } }
+  function sugStart() {
+    var src = coreSource();
+    if (!src || typeof Worker === 'undefined' || typeof Blob === 'undefined') { sug.off = true; return; }
+    var w;
+    try {
+      var body = src + '\nvar run = 0, flag = {};\nonmessage = function (e) {\n var m = e.data;\n if (m.cmd === "stop") { flag.stop = true; return; }\n var id = ++run; flag = { stop: false };\n var my = flag;\n var sh = new AF.Shape(m.h, m.gap, m.edge, m.nests), R = m.region.kind === "circle" ? AF.circle(m.region.d) : m.region.kind === "free" ? AF.polygon(m.region.pts) : AF.rect(m.region.x, m.region.y);\n var s = AF.angleSearch({ shape: sh, region: R, bad: m.bad, keep: [], jobs: m.jobs, budget: 300 });\n (function step() {\n  if (my.stop) return;\n  var r = s.next();\n  if (!r) { postMessage({ done: true }); return; }\n  postMessage({ deg: r.deg, n: r.n, empty: r.empty, list: r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || 0 }; }) });\n  setTimeout(step, 0);\n })();\n};';
+      w = new Worker(URL.createObjectURL(new Blob([body], { type: 'text/javascript' })));
+    } catch (e) { sug.off = true; return; }
+    sug.worker = w; sug.ran = sug.sig; sug.best = null;
+    sug.now = { n: parts.filter(function (p) { return !p.skip; }).length, empty: AF.emptyArea(shape, reg, bad, parts) };
+    w.onerror = function () { sug.off = true; sugStop(); };
+    w.onmessage = function (e) {
+      if (!alive() || sug.sig !== sug.ran) return;
+      var r = e.data;
+      if (r.done) { sugStop(); return; }
+      var b = sug.best;
+      if (!b || r.n > b.n || (r.n === b.n && r.empty > b.empty * 1.001)) {
+        sug.best = r;
+        var more = r.n - sug.now.n, room = sug.now.empty ? r.empty / sug.now.empty : 1, area = reg.x1 - reg.x0 > 0 ? (reg.x1 - reg.x0) * (reg.y1 - reg.y0) : 1;
+        if (more > 0) sug.found = { r: r, text: 'A better layout holds ' + more + (more === 1 ? ' more part' : ' more parts') + ' (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
+        else if (r.n === sug.now.n && sug.now.n >= 1 && room >= 1.15 && r.empty - sug.now.empty >= 0.02 * area) sug.found = { r: r, text: 'A better layout leaves ' + Math.round((room - 1) * 100) + '% more room in one piece (turned ' + parseFloat(r.deg.toFixed(1)) + '\u00b0).' };
+        else sug.found = null;
+        sug.hadFound = !!sug.found;
+        bar(true);
+      }
+    };
+    var spec = { h: items.map(function (it) { return it.fit.h; }), nests: nested ? items.map(function (it) { return it.fit.nest; }) : undefined, gap: gap, edge: edge, bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }),
+      region: mat.kind === 'circle' ? { kind: 'circle', d: mat.d } : { kind: 'rect', x: mat.x, y: mat.y }, jobs: jobs() };
+    w.postMessage(spec);
+  }
+  function applySuggestion() {
+    var f = sug.found; if (!f) return;
+    mind(); sel = null;
+    parts = AF.inOrder(f.r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: false, skip: false }; }));
+    if (!auto) lock();
+    sug.found = null; sug.hadFound = false; sug.ran = sug.sig = sugSignature();
+    draw();
+  }
+  function dismissSuggestion() { sug.found = null; sug.hadFound = false; bar(true); }
+  /** Once a second: a change starts the wait again, and after a few quiet seconds the search starts. */
+  var sugTimer = setInterval(function () {
+    if (!alive()) { clearInterval(sugTimer); sugStop(); return; }
+    if (!shape || !prog_ok()) return;
+    var sig = sugSignature();
+    if (sig !== sug.sig) { sug.sig = sig; sug.idle = Date.now(); sugDrop(); return; }
+    if (sug.ran === sig || sug.worker || !sugWanted()) return;
+    if (Date.now() - sug.idle >= 4000) sugStart();
+  }, 1000);
+  function prog_ok() { return items.length > 0 && !!reg; }
+  ['pointerdown', 'keydown', 'wheel', 'input'].forEach(function (ev) { root.addEventListener(ev, function () { sug.idle = Date.now(); }, true); });
+
   /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
   function arrangeAgain() {
     mind(); unpin(); sel = null;
@@ -3804,12 +3970,13 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       else if (nestNote()) hint = nestNote();
       else if (zoom.s > 1) hint = 'Zoomed in. Drag the background to move around. Fit shows all the material.';
       else hint = mat.kind === 'free' ? 'Type the length of each side, or drag the corners. Drag a + to cut a step.' : 'Tap the spot of a knot or other bad area. Drag a part to move it.';
+      if (sug.found) { hint = sug.found.text; acts.unshift(['Apply', applySuggestion], ['Dismiss', dismissSuggestion]); }
       if (parts.length > 1) acts.push(['Select parts', startPick]);
       if (items.length && (!auto || rotating || parts.some(function (p) { return p.fixed; }))) acts.push(['Arrange again', arrangeAgain]);
       if (undoTo) acts.push(['Undo arrange', undoArrange]);
       if (bad.length) acts.push(['Clear bad areas', function () { bad = []; relayout(); }]);
     }
-    if (message) hint = message;
+    if (message && !(sug.found && !selOpen())) hint = message;
     $('hint').textContent = hint;
     // Only rebuild the buttons when they change: status updates arrive several
     // times a second and a rebuilt button would lose the press in progress.
@@ -3821,6 +3988,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     acts.forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; b.onclick = function () { message = ''; a[1](); }; box.appendChild(b); });
   }
   function say(text) { message = text; bar(); }
+  /** Something is selected, so the line under the drawing is about that and not a layout suggestion. */
+  function selOpen() { return !!sel || picks.length > 0 || pickMode; }
 
   // ----------------------------------------------------------------- machine
 

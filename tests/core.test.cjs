@@ -1610,3 +1610,31 @@ test('review fixes: angle layouts read back, no infinite stock, the winner\'s ba
     assert.ok(Number.isFinite(r.x) && Number.isFinite(r.y), solve + ' ' + JSON.stringify(r));
   }
 });
+
+test('a better layout: the empty rectangle left over, and a search over base angles a step at a time', () => {
+  const l = read(outline(L)), f = AF.scaled(l, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]), R = AF.rect(400, 300);
+  const board = AF.emptyArea(shape, R, [], []);
+  assert.ok(Math.abs(board - 400 * 300) / (400 * 300) < 0.02, 'an empty board is all empty: ' + board);
+  const one = [{ x: 60, y: 60, q: 0, fixed: false, skip: false }];
+  const withOne = AF.emptyArea(shape, R, [], one);
+  assert.ok(withOne < board && withOne > board * 0.5, 'a part takes some of it: ' + withOne);
+  assert.ok(AF.emptyArea(shape, R, [], [{ ...one[0], skip: true }]) > board * 0.98, 'an omitted part takes none');
+  assert.ok(AF.emptyArea(shape, R, [{ x: 200, y: 150, r: 60 }], []) < board * 0.8, 'a bad area takes some');
+  // a part in the middle leaves less in one piece than the same part in the corner
+  assert.ok(AF.emptyArea(shape, R, [], [{ x: 200, y: 150, q: 0 }]) < withOne);
+  const o = { shape, region: R, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true }], budget: 40 };
+  const s = AF.angleSearch(o), seen = [];
+  let r, steps = 0;
+  while ((r = s.next()) && steps++ < 60) {
+    seen.push(r);
+    assert.ok(r.n >= 0 && r.empty >= 0 && r.list.length === r.n);
+    const b = new AF.Board(shape, R, 0, [], r.list);
+    r.list.forEach(p => assert.ok(b.free(p.x, p.y, shape.vq(p), p), `angle ${r.deg}: part at ${p.x},${p.y}`));
+    r.list.forEach(p => assert.ok(!p.a || (p.a > 0 && p.a < 90)));
+  }
+  assert.equal(seen[0].deg, 0, 'the layout as it is comes first');
+  assert.ok(seen.length >= 8 && seen.length < 60, 'a few angles, then it ends: ' + seen.length);
+  assert.equal(new Set(seen.map(x => x.deg)).size, seen.length, 'no angle twice');
+  assert.ok(seen.some(x => Math.abs(x.deg) > 0.5 && Math.abs(x.deg) < 45));
+  assert.equal(s.next(), null);
+});
