@@ -3124,6 +3124,44 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function vqOf(p) { return fineShape().vq(p); }
   /** How far a part is turned, in degrees anticlockwise: its quarter turns and the turn by hand on top. */
   function turnOf(p) { return 90 * (p.q & 3) + (p.a || 0); }
+  /**
+   * Where a part's number goes: the middle of the part, or, with Nest on, the point of its real outline farthest from the
+   * edge (the middle of an L is outside it). In the part's own mm, and the room round it, so the text fits.
+   */
+  /** The translation that takes the number (and the dots) of a part to its spot, turned as the part is. */
+  function numberAt(it, p) {
+    var a = labelSpot(it), th = turnOf(p) * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+    return 'translate(' + ((a.x * c - a.y * s) * view.k).toFixed(1) + ' ' + (-(a.x * s + a.y * c) * view.k).toFixed(1) + ')';
+  }
+  function labelSpot(it) {
+    if (!(nested && it.fit.nest)) return { x: 0, y: 0, r: Math.min(it.fit.w, it.fit.d) / 2 };
+    if (it.fit.spot && it.fit.spotOf === it.fit.nest) return it.fit.spot;
+    var polys = AF.nestOutline(it.fit.nest), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    polys.forEach(function (P) { P.forEach(function (v) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }); });
+    var inside = function (x, y) {
+      return polys.some(function (P) { var c = false; for (var i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].y > y) !== (P[j].y > y) && x < (P[j].x - P[i].x) * (y - P[i].y) / (P[j].y - P[i].y) + P[i].x) c = !c; return c; });
+    };
+    var edge = function (x, y) {
+      var d = Infinity;
+      polys.forEach(function (P) { P.forEach(function (a, i) {
+        var b = P[(i + 1) % P.length], ex = b.x - a.x, ey = b.y - a.y, f = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / ((ex * ex + ey * ey) || 1e-12)));
+        d = Math.min(d, Math.hypot(x - a.x - f * ex, y - a.y - f * ey));
+      }); });
+      return d;
+    };
+    var best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: 0 }, span = Math.max(x1 - x0, y1 - y0) / 2, cx = best.x, cy = best.y, round, i, j;
+    for (round = 0; round < 4; round++) {
+      for (i = -8; i <= 8; i++) for (j = -8; j <= 8; j++) {
+        var x = cx + span * i / 8, y = cy + span * j / 8;
+        if (!inside(x, y)) continue;
+        var d = edge(x, y);
+        if (d > best.r) best = { x: x, y: y, r: d };
+      }
+      cx = best.x; cy = best.y; span /= 4;
+    }
+    it.fit.spotOf = it.fit.nest;
+    return (it.fit.spot = best);
+  }
   /** The largest side of any part, at the size it is cut. */
   function biggest() { return items.length ? Math.max.apply(null, items.map(function (it) { return Math.max(it.fit.w, it.fit.d); })) : 0; }
   var SCALE_MIN = 10, SCALE_MAX = 400; // percent
@@ -3364,7 +3402,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     // all of them (14 of 36). The numbers go from the lower right to the upper left, and a part that is
     // omitted keeps its number, so the numbers on the material stay the same whatever is left out.
     var N = AF.number(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.scale; })), n = 0, several = items.length > 1,
-      room = items.map(function (it) { return Math.min(it.fit.w, it.fit.d) * k; });
+      room = items.map(function (it) { return 2 * labelSpot(it).r * k; });
     var grouping = pickMode || picks.length > 1;
     parts.forEach(function (p, idx) {
       var t = p.q >> 2, txt = '', first = several ? letter(t) + '-' + N.nth[idx] : String(N.no[idx]), second = several ? N.no[idx] + ' of ' + N.total : 'of ' + N.total;
@@ -3373,8 +3411,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       else if (room[t] > 30) txt = '<text y="5" text-anchor="middle" font-size="14" font-weight="700">' + first + '</text>';
       else if (room[t] > 22) txt = '<text y="5" text-anchor="middle" font-size="13" font-weight="700">' + (several ? letter(t) : N.no[idx]) + '</text>';
       o += '<g class="af-item af-k' + t % 8 + (p.skip ? ' af-off' : '') + (grouping ? (picks.indexOf(p) >= 0 ? ' af-pick' : '') : sel === p ? ' af-sel' : '') + (clash[idx] ? ' af-bad' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
-        '<use href="#af-one' + t + '" transform="rotate(' + -turnOf(p) + ')"/>' + txt +
-        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g>' + (!grouping && sel === p && canTurn(p) ? turnKnob(p) : '') + '</g>';
+        '<use href="#af-one' + t + '" transform="rotate(' + -turnOf(p) + ')"/>' + '<g transform="' + numberAt(items[t], p) + '">' + txt +
+        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g></g>' + (!grouping && sel === p && canTurn(p) ? turnKnob(p) : '') + '</g>';
     });
     // Work zero with the X red, Y green arrows used everywhere in ncSender.
     o += '<g transform="' + partAt({ x: 0, y: 0 }) + '" pointer-events="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
