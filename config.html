@@ -258,6 +258,10 @@
   #af-root .af-pickhead { justify-content: space-between; border-bottom: 1px solid var(--af-line); }
   #af-root .af-picktools .af-num { flex: 1 1 200px; width: auto; }
   #af-root .af-picktools .af-num input { text-align: left; padding: 10px; }
+  #af-root .af-pbar { flex: none; height: 5px; margin: 0 16px; border-radius: 3px; background: var(--af-line); overflow: hidden; }
+  #af-root .af-pbar[hidden] { display: none; }
+  #af-root .af-pbar i { display: block; height: 100%; width: var(--p, 0%); border-radius: 3px; background: var(--color-accent, #2f7de1); transition: width 0.15s; }
+  #af-root .af-pbar.af-wait i { width: 40%; transition: none; animation: af-run 1.1s ease-in-out infinite; }
   #af-root .af-seen { flex: none; font-size: 13px; color: var(--color-text-secondary); }
   #af-root .af-cols, #af-root .af-file { display: grid; grid-template-columns: minmax(0, 1fr) 84px 150px 132px; align-items: center; gap: 8px; }
   #af-root .af-cols { flex: none; padding: 0 24px 0 16px; border-top: 1px solid var(--af-line); border-bottom: 1px solid var(--af-line); }
@@ -4909,22 +4913,31 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var todo = files.filter(function (f) { return !reading[f.path]; });
     if (!todo.length) return;
     todo.forEach(function (f) { reading[f.path] = true; });
-    $('addall').disabled = true; pickMsg('Reading ' + todo.length + ' programs');
-    Promise.all(todo.map(function (f) {
-      return getJson('/api/gcode-files/file?path=' + encodeURIComponent(f.path)).then(function (r) { return typeof r.content === 'string' ? { f: f, content: r.content } : { f: f, bad: true }; }, function () { return { f: f, bad: true }; });
-    })).then(function (got) {
-      var added = 0, bad = [];
-      got.forEach(function (g) {
-        delete reading[g.f.path];
-        if (g.bad || /^\s*\(AutoFit: /.test(g.content)) { bad.push(g.f.name + (g.bad ? ' could not be read' : ' is a saved layout')); return; }
-        var made = makeItem({ name: g.f.name, file: g.f.path, content: g.content });
-        if (made.error) { bad.push(g.f.name + ': ' + made.error); return; }
-        items.push(made.item); added++;
-      });
-      $('addall').disabled = false;
-      if (added) itemsChanged();
-      listFiles();
-      pickMsg('Added ' + added + (added === 1 ? ' program' : ' programs') + (bad.length ? '. ' + bad.length + ' not added: ' + bad.slice(0, 3).join('; ') + (bad.length > 3 ? '…' : '') : '.'), bad.length > 0 && !added);
+    var bar = $('pbar'), done = 0, N = todo.length;
+    var show = function (frac, text, wait) { bar.hidden = false; bar.classList.toggle('af-wait', !!wait); bar.style.setProperty('--p', Math.round(frac * 100) + '%'); pickMsg(text); };
+    $('addall').disabled = true; show(0, 'Reading 0 of ' + N + ' programs');
+    var fetchOne = function (f) {
+      return getJson('/api/gcode-files/file?path=' + encodeURIComponent(f.path)).then(function (r) { return typeof r.content === 'string' ? { f: f, content: r.content } : { f: f, bad: true }; }, function () { return { f: f, bad: true }; })
+        .then(function (g) { done++; show(done / N * 0.5, 'Reading ' + done + ' of ' + N + ' programs'); return g; });
+    };
+    Promise.all(todo.map(fetchOne)).then(function (got) {
+      show(0.5, 'Making a layout of ' + N + ' programs. Complex shapes take a while…', true);
+      // Let the bar paint before the work that blocks the page starts.
+      setTimeout(function () {
+        var added = 0, bad = [];
+        got.forEach(function (g) {
+          delete reading[g.f.path];
+          if (g.bad || /^\s*\(AutoFit: /.test(g.content)) { bad.push(g.f.name + (g.bad ? ' could not be read' : ' is a saved layout')); return; }
+          var made = makeItem({ name: g.f.name, file: g.f.path, content: g.content });
+          if (made.error) { bad.push(g.f.name + ': ' + made.error); return; }
+          items.push(made.item); added++;
+        });
+        $('addall').disabled = false;
+        if (added) itemsChanged();
+        bar.hidden = true;
+        listFiles();
+        pickMsg('Added ' + added + (added === 1 ? ' program' : ' programs') + (bad.length ? '. ' + bad.length + ' not added: ' + bad.slice(0, 3).join('; ') + (bad.length > 3 ? '…' : '') : '.'), bad.length > 0 && !added);
+      }, 60);
     });
   }
   function addFile(f) {
@@ -5172,7 +5185,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<div class="af-list" id="af-list"></div>' +
       '<div class="af-savebar" id="af-savebar" hidden><span>Name</span><label class="af-num"><input id="af-saveas" type="text" spellcheck="false" autocomplete="off" aria-label="Name to save the layout under" title="The name of the program to save. Click a folder above to save it there, or a file to save over it. A name like Signs/front makes the folder Signs."></label>' +
       '<button type="button" id="af-savego">Save</button></div>' +
-      '<div class="af-picknote"><span id="af-hereis"></span><span id="af-pickmsg" aria-live="polite"></span></div></div></div>';
+      '<div class="af-pbar" id="af-pbar" role="progressbar" aria-label="Adding programs" hidden><i></i></div><div class="af-picknote"><span id="af-hereis"></span><span id="af-pickmsg" aria-live="polite"></span></div></div></div>';
     headline(); partsRow(); pickers();
     kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
     // Lengths take any unit (1/4", 6mm, 1in+4mm) and the - + steppers; the size fields on the drawing take units and arrow keys.
