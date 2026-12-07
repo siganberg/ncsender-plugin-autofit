@@ -2732,9 +2732,13 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         return Math.min((ex - R.x0) / (R.x1 - R.x0), (ey - R.y0) / (R.y1 - R.y0));
       };
       best = { list: base, n: base.length, u: used(base, o.shape) };
-      sideAngles(o.shape, 0, max || 3).forEach(function (deg) {
-        var sh = o.shape.rotated(deg), ox = Object.create(o);
-        ox.shape = sh; ox.budget = quick; ox.info = o.info ? {} : undefined; if (o.fine) ox.fine = o.fine.rotated(deg);
+      // o.extraAngles: angles found before (a suggestion that was applied) are tried too, with the budget they were found by,
+      // so laying out again never gives a better layout up.
+      var tries = sideAngles(o.shape, 0, max || 3).map(function (d) { return { deg: d, budget: quick }; });
+      (o.extraAngles || []).forEach(function (d) { if (tries.every(function (t) { return Math.abs(t.deg - d) > 0.01; })) tries.push({ deg: d, budget: Math.max(quick, Math.min(o.budget || 300, 300)) }); });
+      tries.forEach(function (t) {
+        var deg = t.deg, sh = o.shape.rotated(deg), ox = Object.create(o);
+        ox.shape = sh; ox.budget = t.budget; ox.info = o.info ? {} : undefined; if (o.fine) ox.fine = o.fine.rotated(deg);
         var list = arrange(ox), u = used(list, sh);
         if (list.length > best.n || (list.length === best.n && u < best.u - 0.002)) {
           best = { list: turnBy(list, deg), n: list.length, u: u, info: ox.info };
@@ -3506,7 +3510,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var solid = !!shape && nested && !!shape.pc && items.every(function (it, t) { return AF.solidity(shape, t) >= 0.7; }), first = null;
     if (solid) { var i0 = {}; first = { list: how({ shape: plainShape(), fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: i0 }), info: i0 }; }
     if (first) { parts = first.list; info = first.info; }
-    else parts = shape ? how({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info }) : [];
+    else parts = shape ? how({ shape: shape, fine: fineShape(), region: reg, bad: bad, keep: keep, jobs: js, info: info, extraAngles: angles && appliedDeg && appliedDeg.key === setupKey() ? [appliedDeg.deg] : undefined }) : [];
     // Nest tries to put parts in each other's hollows. Parts that are round, or nearly, with a bumpy edge have
     // hollows too small to use, and laying them out by their convex outlines (as with Nest off) may get more on the
     // material; that layout is just as valid with Nest on, so the one with more parts is used.
@@ -3617,6 +3621,11 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var all = [].map.call(document.scripts, function (t) { return t.textContent; }).join('\n'), a = all.indexOf('// ==== core ' + 'start'), b = all.indexOf('// ==== core ' + 'end');
     return a >= 0 && b > a ? all.slice(a, b) : null;
   }
+  /** The setup a layout angle was found for (everything but where the parts are). */
+  function setupKey() {
+    return JSON.stringify([mat, gap, edge, nested, rotating, laser, bad.map(function (b) { return [b.x, b.y, b.r]; }), items.map(function (it) { return [it.source.name, it.qty, it.fill, it.extra, it.scale]; })]);
+  }
+  var appliedDeg = null; // the angle of the last suggestion that was applied, for Arrange again to try
   function sugSignature() {
     return JSON.stringify([mat, gap, edge, nested, rotating, laser, bad.map(function (b) { return [b.x, b.y, b.r]; }), items.map(function (it) { return [it.source.name, it.qty, it.fill, it.extra, it.scale]; }),
       parts.map(function (p) { return [Math.round(p.x * 10), Math.round(p.y * 10), p.q, p.a || 0, p.skip ? 1 : 0, p.fixed ? 1 : 0]; })]);
@@ -3664,6 +3673,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     // Computed for the layout as it was: anything changed since (even in the last second) and it is not applied.
     if (sugSignature() !== sug.ran) { sugDrop(); sug.sig = ''; bar(true); return; }
     mind(); sel = null;
+    appliedDeg = { deg: f.r.deg, key: setupKey() };
     parts = AF.inOrder(f.r.list.map(function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a || undefined, fixed: false, skip: false }; }));
     shareFromLayout(); // the share is what the layout holds
     if (!auto) lock();

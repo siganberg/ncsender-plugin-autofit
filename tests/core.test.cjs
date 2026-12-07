@@ -1737,3 +1737,15 @@ test('solidity: a disc with a bumpy edge is solid, a pushstick is not', () => {
   assert.ok(AF.solidity(sd, 0) >= 0.7, 'a bumpy disc is solid: ' + AF.solidity(sd, 0));
   assert.ok(AF.hullArea(sd, 0) > 4000);
 });
+
+test('arrange again keeps an angle found before: extraAngles is tried, so the layout is never worse than the one applied', () => {
+  const stick = read(stickProgram), f = AF.scaled(stick, 1, false), shape = new AF.Shape([f.h], 3, 3, [f.nest]);
+  const jobs = [{ type: 0, qty: Infinity, canRotate: true }], R = AF.rect(900, 600);
+  // find the best angle by the search the suggestion uses
+  const s = AF.angleSearch({ shape, region: R, bad: [], keep: [], jobs, budget: 300 });
+  let r, best = null;
+  while ((r = s.next())) if (!best || r.n > best.n) best = r;
+  const again = AF.arrangeAngles({ shape, region: R, bad: [], keep: [], jobs, budget: 250, extraAngles: [best.deg] });
+  assert.ok(again.length >= best.n, `with the found angle ${best.deg}: ${again.length} vs ${best.n}`);
+  again.forEach(p => assert.ok(Number.isFinite(p.x)));
+});
