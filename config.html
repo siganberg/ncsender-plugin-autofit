@@ -283,10 +283,10 @@
      and the controls stay at its right as in a wide window. */
   @media (orientation: portrait) and (min-width: 901px) {
     #af-root .af-mid { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
-    #af-root .af-parts { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: stretch; border-right: 0; border-bottom: 1px solid var(--af-line); max-height: 150px; }
+    #af-root .af-parts { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: stretch; border-right: 0; border-bottom: 1px solid var(--af-line); max-height: min(38vh, 330px); }
     #af-root .af-phead { flex: 0 0 250px; border-bottom: 0; border-right: 1px solid var(--af-line); }
-    #af-root .af-plist { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
-    #af-root .af-plist .af-chip { flex: 0 0 330px; }
+    #af-root .af-plist { flex-direction: row; flex-wrap: wrap; overflow-x: hidden; overflow-y: auto; align-items: flex-start; align-content: flex-start; }
+    #af-root .af-plist .af-chip { flex: 1 1 300px; min-width: 0; max-width: 440px; }
     #af-root .af-left { grid-column: 1; grid-row: 2; }
     #af-root .af-side { grid-column: 2; grid-row: 2; }
   }
