@@ -307,6 +307,9 @@
     /* Cards of one width in a grid that fills the row; the area is as tall as the cards need, so all of them show. */
     #af-root .af-plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; align-content: start; overflow-x: hidden; overflow-y: auto; flex: 1 1 0; min-width: 0; }
     #af-root .af-plist .af-chip { min-width: 0; max-width: 440px; }
+    /* A few programs (up to 9): the cards are as wide as their file names need, so the name shows; more are kept narrow. */
+    #af-root .af-plist.af-few { grid-template-columns: repeat(auto-fill, minmax(300px, max-content)); }
+    #af-root .af-plist.af-few .af-chip { max-width: 100%; }
     #af-root .af-left { grid-column: 1; grid-row: 2; }
     #af-root .af-side { grid-column: 2; grid-row: 2; }
   }
@@ -4670,6 +4673,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       tally();
       return;
     }
+    box.classList.toggle('af-few', items.length <= 9);
     items.forEach(function (it, t) {
       var chip = document.createElement('div'), p = it.prog, pick = function (s) { return chip.querySelector(s); };
       chip.className = 'af-chip af-k' + t % 8 + (!it.fill && it.qty === 0 ? ' af-zero' : '');
