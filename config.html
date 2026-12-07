@@ -87,6 +87,7 @@
   #af-root .af-picking .af-item[data-p] { cursor: pointer; }
   #af-root .af-band { fill: color-mix(in srgb, var(--color-accent) 16%, transparent); stroke: var(--color-accent); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
   #af-root .af-off { --af-g: 0; --af-f: transparent; --af-s: var(--color-text-secondary); --af-d: 5 5; --af-i: 0; }
+  #af-root .af-item.af-drag { --af-f: color-mix(in srgb, var(--af-c, var(--color-accent)) 10%, transparent); --af-g: 0.1; }
   /* An omitted part keeps its place and its number, but is drawn as an outline and its number is struck out. */
   #af-root .af-off text { opacity: 0.6; text-decoration: line-through; }
   /* The dots that open a part's menu: over the middle of the part, on its number, while the pointer is on it (always on the selected part, for touch). */
@@ -3221,7 +3222,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     items.forEach(function (it, t) {
       if (!it.fill) return;
       var have = Math.min(AF.MAX_PARTS, parts.filter(function (p) { return p.q >> 2 === t; }).length);
-      it.fill = false; it.extra = 0; it.base = undefined; if (have) it.qty = have; any = true;
+      it.fill = false; it.extra = 0; it.base = undefined; it.qty = Math.max(it.qty | 0, have); any = true; // the larger of what was asked for and what is there
     });
     return any;
   }
@@ -4407,6 +4408,12 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (o === target) { drawSpindle(); return; }
       o.x = Math.min(reg.x1, Math.max(reg.x0, o.x)); o.y = Math.min(reg.y1, Math.max(reg.y0, o.y));
       drag.g.setAttribute('transform', partAt(o));
+      // A part being moved is 90% see-through and above the others, so what is under it can be seen.
+      if (drag.part && !drag.g.classList.contains('af-drag')) {
+        drag.g.classList.add('af-drag');
+        var top = drag.g.parentNode.querySelector('#af-aim');
+        drag.g.parentNode.insertBefore(drag.g, top);
+      }
       if (drag.part) drag.g.classList.toggle('af-bad', !drag.b.free(o.x, o.y, vqOf(o), o));
     });
     var end = function (e, cancelled) {
