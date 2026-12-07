@@ -185,7 +185,10 @@
   #af-root .af-note p { color: var(--color-text-secondary); max-width: 46ch; }
   /* The parts to cut: a column of cards at the left, each with how many and at what size. */
   #af-root .af-parts { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--af-line); }
-  #af-root .af-phead { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--af-line); }
+  #af-root .af-all { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; }
+  #af-root .af-all[hidden] { display: none; }
+  #af-root .af-allt { font-size: 14px; font-weight: 700; color: var(--color-text-secondary); }
+  #af-root .af-phead { flex: none; flex-wrap: wrap; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--af-line); }
   #af-root .af-ov { flex: 1; min-width: 0; display: grid; gap: 1px; }
   #af-root .af-ovl { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 14px; font-weight: 700; line-height: 1.3; }
   #af-root .af-ovl.af-ovh { font-size: 18px; }
@@ -210,8 +213,8 @@
   #af-root .af-qty button { min-width: 32px; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; border-radius: 8px; border-color: transparent; }
   #af-root .af-qty .af-num { width: 54px; padding: 0 2px; }
   #af-root .af-qty input { padding: 5px 2px; font-weight: 600; }
-  #af-root .af-chip .af-size { width: 94px; padding: 0 2px 0 4px; }
-  #af-root .af-chip .af-size input { padding: 5px 2px; font-weight: 600; }
+  #af-root .af-chip .af-size,   #af-root .af-all .af-size { width: 94px; padding: 0 2px 0 4px; }
+  #af-root .af-chip .af-size input,   #af-root .af-all .af-size input { padding: 5px 2px; font-weight: 600; }
   #af-root .af-chip .af-size input { cursor: ew-resize; touch-action: pan-y; }
   #af-root .af-chip .af-size input:focus { cursor: text; }
   #af-root .af-chip .af-size.af-scrub { border-color: var(--color-accent); }
@@ -4519,9 +4522,47 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function placed(t) { return parts.filter(function (p) { return !p.skip && p.q >> 2 === t; }).length; }
 
   /** One card for each program: its letter and colour, how many, its size, Fill, and a way to take it out. */
+  /**
+   * The row beside Clear: one count and one size for every program at once. Each card can still be changed by itself
+   * afterwards. It shows the value they all have, and nothing when they differ.
+   */
+  function allRow() {
+    var row = $('all'); if (!row) return;
+    row.hidden = items.length < 2;
+    if (row.hidden || row.dataset.wired) { allShow(); return; }
+    row.dataset.wired = '1';
+    var q = $('allq'), z = $('alls');
+    var count = function (v) { if (v >= 0) setters.forEach(function (s) { s.qty(v); }); allShow(); };
+    var size = function (v) { if (v >= SCALE_MIN && v <= SCALE_MAX) setters.forEach(function (s) { if (s.size) s.size(v); }); allShow(); };
+    var common = function (f) { var v = items.map(f); return v.every(function (x) { return x === v[0]; }) ? v[0] : null; };
+    var qtyNow = function () { return common(function (it, t) { return it.fill ? goalOf(it, t) : it.qty; }); };
+    var sizeNow = function () { return common(function (it) { return parseFloat((it.scale * 100).toFixed(2)); }); };
+    q.addEventListener('input', function () { var v = parseFloat(q.value); if (v >= 0) count(Math.round(v)); });
+    z.addEventListener('input', function () { var v = parseFloat(z.value); if (v >= SCALE_MIN && v <= SCALE_MAX) size(v); });
+    [q, z].forEach(function (el) {
+      el.addEventListener('focus', function () { el.select(); });
+      el.addEventListener('keydown', function (e) { if (e.key === 'Enter') el.blur(); });
+      el.addEventListener('blur', function () { allShow(); });
+    });
+    // - and +: one fewer or one more of every part, each from the count it has now
+    var step = function (by) { setters.forEach(function (st, t) { var it = items[t]; st.qty(Math.max(0, Math.min(AF.MAX_PARTS, (it.fill ? goalOf(it, t) : it.qty) + by))); }); allShow(); };
+    row.querySelectorAll('.af-qty button')[0].onclick = function () { step(-1); };
+    row.querySelectorAll('.af-qty button')[1].onclick = function () { step(1); };
+    row.querySelector('.af-up').onclick = function () { size(Math.min(SCALE_MAX, (sizeNow() === null ? 100 : sizeNow()) + 1)); };
+    row.querySelector('.af-dn').onclick = function () { size(Math.max(SCALE_MIN, (sizeNow() === null ? 100 : sizeNow()) - 1)); };
+    allRow.now = { q: qtyNow, z: sizeNow };
+  }
+  function allShow() {
+    var row = $('all'); if (!row || row.hidden || !allRow.now) return;
+    var q = $('allq'), z = $('alls'), a = allRow.now.q(), b = allRow.now.z();
+    if (document.activeElement !== q) { q.value = a === null ? '' : a; q.placeholder = '\u2014'; }
+    if (document.activeElement !== z) { z.value = b === null ? '' : b; z.placeholder = '\u2014'; }
+  }
+  var setters = []; // per program: how the card sets its count and size, for the row that sets all of them
   function partsRow() {
     var box = $('parts'), clr = $('clear');
-    box.textContent = '';
+    box.textContent = ''; setters = [];
+    allRow();
     if (clr) clr.hidden = items.length < 2;
     if (!items.length) {
       var none = document.createElement('div');
@@ -4559,6 +4600,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
       buttons[0].onclick = function () { setQty(shownQty() - 1); };
       buttons[1].onclick = function () { setQty(shownQty() + 1); };
+      setters[t] = { qty: setQty };
       // Size, in percent: a little more or less can make another part fit. Up and down: 1 per cent, with Shift 0.1.
       var size = pick('.af-size'), sizeIn = size.querySelector('input'), shown = function () { return parseFloat((it.scale * 100).toFixed(2)); };
       sizeIn.value = shown(); sizeIn.setAttribute('aria-label', 'Size of ' + it.source.name + ' in percent');
@@ -4570,6 +4612,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         if (items.length === 1) headline();
         later(true);
       };
+      setters[t].size = function (v) { if (sizeIn.disabled) return; resized(v); sizeIn.value = shown(); };
       var nudge = function (by) {
         if (sizeIn.disabled) return;
         resized(Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.round((shown() + by) * 100) / 100)));
@@ -4670,7 +4713,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 
   /** How many of each are on the material now. Red when there was no room for all that were asked for. */
   function tally() {
-    overview();
+    overview(); allShow();
     var box = $('parts');
     if (!box || !items.length || box.children.length !== items.length) return;
     items.forEach(function (it, t) {
@@ -5083,7 +5126,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<span class="af-gap">Gap</span><label class="af-ustep"><input id="af-gap" type="text" data-unit="length" data-min="0" inputmode="decimal" aria-label="Gap between parts">' + unit + '</label>' +
       '<span class="af-gap">Edge</span><label class="af-ustep"><input id="af-edge" type="text" data-unit="length" data-min="0" inputmode="decimal" aria-label="Margin along the edges of the material">' + unit + '</label>' +
       '</div></div>' +
-      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button></div><div class="af-plist" id="af-parts"></div></div>' +
+      '<div class="af-mid"><div class="af-parts" role="group" aria-label="Parts to cut"><div class="af-phead"><div class="af-ov" aria-live="polite"><div class="af-ovl" id="af-ovl"></div><div class="af-ovt" id="af-ovt"></div></div><button type="button" class="af-clear" id="af-clear" hidden title="Take every program off the list. Undo puts them back.">Clear</button><button type="button" class="af-add" id="af-add">+ Add part</button><div class="af-all" id="af-all" hidden title="Sets every program at once: how many of each, and their size. Each card can still be changed on its own afterwards."><span class="af-allt">All</span><span class="af-qty"><button type="button" aria-label="One fewer of every part">−</button><label class="af-num"><input type="number" id="af-allq" min="0" max="' + AF.MAX_PARTS + '" step="1" inputmode="numeric" aria-label="Count of every part"></label><button type="button" aria-label="One more of every part">+</button></span><div class="af-num af-size"><input type="number" id="af-alls" min="' + SCALE_MIN + '" max="' + SCALE_MAX + '" step="1" inputmode="decimal" aria-label="Size of every part in percent">%<span class="af-arrows"><button type="button" class="af-up" aria-label="Every part bigger" tabindex="-1">▲</button><button type="button" class="af-dn" aria-label="Every part smaller" tabindex="-1">▼</button></span></div></div></div><div class="af-plist" id="af-parts"></div></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div><div class="af-menu" id="af-menu" role="menu" hidden></div>' +
       '<div class="af-zoom" role="group" aria-label="Zoom"><button type="button" id="af-zout" aria-label="Zoom out" title="Zoom out">−</button><span id="af-zlevel">100%</span><button type="button" id="af-zin" aria-label="Zoom in" title="Zoom in. The wheel zooms where the pointer is.">+</button><button type="button" id="af-zfit" title="Show all the material">Fit</button></div></div>' +
       '<div class="af-bar"><div class="af-prog" id="af-busy" role="progressbar" aria-label="Laying out the parts" hidden><i></i></div><p id="af-hint" aria-live="polite"></p>' +
