@@ -3556,7 +3556,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   /** A part that a quarter turn does not change (a disc): the layout does not try turning it. It can still be turned by hand. */
   function turnless(it) {
     if (it.fit.sym === undefined) it.fit.sym = AF.quarterSymmetric(it.fit);
-    return it.fit.sym;
+    // With Nest on, a part with a hollow still gains from turning (copies turned to lie in each other's notches): only a solid one has nothing to find.
+    return it.fit.sym && (!nested || !nestOf(it));
   }
   function jobs(maybe) {
     return items.map(function (it, t) {
@@ -3807,10 +3808,17 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 
   var copyPart = function (p) { return { x: p.x, y: p.y, q: p.q, a: p.a, fixed: p.fixed, skip: p.skip }; };
   /** Everything is about to be laid out afresh: the layout there is now is kept for one Undo. */
-  function mind() { undoTo = { parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), auto: auto }; }
+  function mind() { undoTo = { nested: nested, rotating: rotating, parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), auto: auto }; }
   function undoArrange() {
     if (!undoTo) return;
-    parts = undoTo.parts; bad = undoTo.bad; auto = undoTo.auto; undoTo = null; sel = null; spot = null;
+    parts = undoTo.parts; bad = undoTo.bad; auto = undoTo.auto; sel = null; spot = null;
+    // Apply of a suggestion may have switched Nest or rotation on: Undo puts them back.
+    if (undoTo.nested !== undefined && (undoTo.nested !== nested || undoTo.rotating !== rotating)) {
+      nested = undoTo.nested; rotating = undoTo.rotating;
+      $('nest').setAttribute('aria-checked', nested); $('rotate').setAttribute('aria-checked', rotating);
+      makeShape(); headline(); partsRow(); save();
+    }
+    undoTo = null;
     syncAuto(); draw();
   }
   /** On request: all the parts afresh. Auto-arrange, if it is off, stays off, so the new layout stays as it is. */
@@ -3880,6 +3888,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var f = sug.found; if (!f) return;
     // Computed for the layout as it was: anything changed since (even in the last second) and it is not applied.
     if (sugSignature() !== sug.ran) { sugDrop(); sug.sig = ''; bar(true); return; }
+    sugStop(); sug.best = null; // the search was for the layout as it was
     mind(); sel = null;
     if (f.needs && f.needs.length) {
       if (!rotating && f.needs.indexOf('Allow rotation') >= 0) { rotating = true; $('rotate').setAttribute('aria-checked', true); }
@@ -4770,7 +4779,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         if (it.fill && (it.extra | 0)) it.qty = goalOf(it, t);
         it.fill = on;
       });
-      items.forEach(function (o) { if (o.fill) { o.extra = 0; o.base = undefined; o.hold = false; } });
+      items.forEach(function (o) { o.extra = 0; o.base = undefined; o.hold = false; });
       if (!auto) parts = parts.filter(function (p) { return !items[p.q >> 2].fill; });
       partsRow(); relayout();
     };

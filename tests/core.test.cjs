@@ -1763,3 +1763,10 @@ test('counted programs that do not all fit take turns: each gets a copy before a
   const all = AF.arrange({ shape, region: AF.rect(900, 900), bad: [], keep: [], jobs, budget: 60 });
   assert.deepEqual(fits.map((f, t) => all.filter(p => p.q >> 2 === t).length), [2, 2, 2, 2, 2, 2]);
 });
+
+test('quarterSymmetric judges the hull: a disc and a square are, a rectangle and an L are not', () => {
+  const sq = AF.scaled(AF.readProgram('G21 G90\nG0 X0 Y0\nG1 Z-1 F100\nG1 X100 F500\nG1 Y100\nG1 X0\nG1 Y0\n', () => 0, 1), 1, true);
+  const re = AF.scaled(AF.readProgram('G21 G90\nG0 X0 Y0\nG1 Z-1 F100\nG1 X100 F500\nG1 Y60\nG1 X0\nG1 Y0\n', () => 0, 1), 1, true);
+  assert.equal(AF.quarterSymmetric(sq), true);
+  assert.equal(AF.quarterSymmetric(re), false);
+});
