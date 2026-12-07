@@ -4535,15 +4535,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; badChanged(true); }]);
     } else if (corners().indexOf(sel) >= 0) {
       hint = 'Corner of the material';
-      if (mat.pts.length > 4) acts.push(['Remove corner', function () {
-        // Pull the corner onto the one before or after it; the step disappears. Keep the larger result.
-        var P = mat.pts, n = P.length, k = P.indexOf(sel);
-        var tries = [(k + 1) % n, (k + n - 1) % n].map(function (i) { return AF.tidy(AF.dragCorner(P, k, P[i])); })
-          .filter(function (q) { return q.length >= 4 && q.length < n && AF.square(q) && !AF.selfCrossing(q) && AF.polygon(q).area > 100; })
-          .sort(function (a, b) { return AF.polygon(b).area - AF.polygon(a).area; });
-        if (!tries.length) { say('That corner can\'t be removed'); return; }
-        mat.pts = tries[0]; sel = null; changed();
-      }]);
+      if (mat.pts.length > 4) acts.push(['Remove corner', removeCorner]);
     } else if (parts.indexOf(sel) >= 0) {
       var turns = canTurn(sel);
       hint = (items.length > 1 ? itemOf(sel).source.name + ': ' : '') + (sel.skip ? 'Omitted: not cut, but its place and number stay' : 'Drag to move this part' + (turns ? ', or its round handle to turn it' : '') + '. The dots, a right click or a long press open its menu');
@@ -4588,6 +4580,16 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var box = $('acts');
     box.textContent = '';
     acts.forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; if (a[1] === applySuggestion) { b.className = 'af-glow'; b.textContent = ''; var lb = document.createElement('span'); lb.textContent = a[0]; b.appendChild(lb); } b.onclick = function () { message = ''; a[1](); }; box.appendChild(b); });
+  }
+  /** The selected corner of a custom material goes: it is pulled onto the one before or after it and the step disappears (the larger result is kept). Also the Delete key. */
+  function removeCorner() {
+    var P = mat.pts, n = P.length, k = P.indexOf(sel);
+    if (!(n > 4 && k >= 0)) return;
+    var tries = [(k + 1) % n, (k + n - 1) % n].map(function (i) { return AF.tidy(AF.dragCorner(P, k, P[i])); })
+      .filter(function (q) { return q.length >= 4 && q.length < n && AF.square(q) && !AF.selfCrossing(q) && AF.polygon(q).area > 100; })
+      .sort(function (a, b) { return AF.polygon(b).area - AF.polygon(a).area; });
+    if (!tries.length) { say('That corner can\'t be removed'); return; }
+    mat.pts = tries[0]; sel = null; changed();
   }
   function say(text) { message = text; bar(); }
   /** Something is selected, so the line under the drawing is about that and not a layout suggestion. */
@@ -5531,13 +5533,14 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     };
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', away, true);
-    // Delete (or Backspace) takes away the selected part, or all the picked ones; Ctrl+Z (Cmd+Z) puts them back. Not
+    // Delete (or Backspace) takes away the selected part, or all the picked ones, or the selected corner of a custom material; Ctrl+Z (Cmd+Z) puts them back. Not
     // while a field is being typed in, a part is being dragged or a file dialog is open.
     var keys = function (e) {
       if (!alive()) { document.removeEventListener('keydown', keys); return; }
       var el = e.target, typing = el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
       if (typing || drag || e.altKey || !$('pick').hidden) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey) {
+        if (mat.kind === 'free' && mat.pts && corners().indexOf(sel) >= 0) { e.preventDefault(); e.stopPropagation(); removeCorner(); return; }
         var list = pickMode || picks.length > 1 ? group() : parts.indexOf(sel) >= 0 ? [sel] : [];
         if (!list.length) return;
         e.preventDefault(); e.stopPropagation();
