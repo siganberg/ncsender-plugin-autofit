@@ -3545,6 +3545,27 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function prog_ok() { return items.length > 0 && !!reg; }
   ['pointerdown', 'keydown', 'wheel', 'input'].forEach(function (ev) { root.addEventListener(ev, function () { sug.idle = Date.now(); }, true); });
 
+  /**
+   * A bad area was marked, moved, resized or removed. A layout that is clear of it stands as it is (a rotated pattern
+   * from Arrange again too): only the parts it now touches are placed again, round the others, which stay where they
+   * are; the parts on Fill take whatever room that frees. If that holds fewer parts than before, everything is laid out afresh.
+   */
+  function badChanged() {
+    if (!shape || !parts.length) { arrange(); return; }
+    reg = region();
+    var probe = new AF.Board(fineShape(), reg, 0, bad), was = new Map(), keepers = [], hit = 0;
+    parts.forEach(function (p) { if (p.skip || probe.free(p.x, p.y, vqOf(p), p)) { keepers.push(p); was.set(p, p.fixed); } else hit++; });
+    var count = parts.filter(function (p) { return !p.skip; }).length;
+    keepers.forEach(function (p) { p.fixed = true; });
+    arrange();
+    parts.forEach(function (p) { if (was.has(p) && auto) p.fixed = was.get(p); }); // held in place only while the rest were placed
+    if (parts.filter(function (p) { return !p.skip; }).length < count) {
+      var minimal = parts;
+      unpin(); arrange();
+      if (parts.filter(function (p) { return !p.skip; }).length <= minimal.filter(function (p) { return !p.skip; }).length) { parts = minimal; draw(); } // no more parts by starting over: keep what stands
+    } else if (hit) say(hit + (hit === 1 ? ' part' : ' parts') + ' moved off the bad area.');
+  }
+
   /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
   function arrangeAgain() {
     mind(); unpin(); sel = null;
@@ -3953,9 +3974,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       acts.push(pickMode ? ['Done', endPick] : ['Clear', function () { picks = []; sel = null; draw(); }]);
     } else if (bad.indexOf(sel) >= 0) {
       hint = 'Bad area, ' + show(sel.r * 2) + ' ' + unit;
-      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); arrange(); }],
-        ['Larger', function () { sel.r = Math.min(300, sel.r + (imperial ? 3.175 : 3)); arrange(); }],
-        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; arrange(); }]);
+      acts.push(['Smaller', function () { sel.r = Math.max(3, sel.r - (imperial ? 3.175 : 3)); badChanged(); }],
+        ['Larger', function () { sel.r = Math.min(300, sel.r + (imperial ? 3.175 : 3)); badChanged(); }],
+        ['Remove', function () { bad = bad.filter(function (b) { return b !== sel; }); sel = null; badChanged(); }]);
     } else if (corners().indexOf(sel) >= 0) {
       hint = 'Corner of the material';
       if (mat.pts.length > 4) acts.push(['Remove corner', function () {
@@ -4513,7 +4534,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       // The tapped spot; after moving there to check it, wherever the spindle is now.
       var s = spot || spindle();
       if (!onMat(s)) return;
-      message = ''; sel = { x: s.x, y: s.y, r: imperial ? 12.7 : 12 }; bad.push(sel); arrange();
+      message = ''; sel = { x: s.x, y: s.y, r: imperial ? 12.7 : 12 }; bad.push(sel); badChanged();
     };
     // A tap on a control at the bottom counts when the finger goes down and up on it, with or without the click
     // that should follow (a keyboard still gets its click).
@@ -4747,7 +4768,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       if (cancelled) { d.o.x = d.from.x; d.o.y = d.from.y; }
       if (d.more && !d.moved && !cancelled) { spot = null; draw(); openMenu(d.o, d.more.x, d.more.y); return; }
       if (!d.moved || cancelled) { if (!cancelled) spot = d.tap; draw(); return; }
-      if (!d.part) { arrange(); return; }
+      if (!d.part) { badChanged(); return; }
       d.o.fixed = true; undoTo = null; if (!d.o.a) settle(d.o, d.from); parts = AF.inOrder(parts);
       if (nestWouldAllow(d.o)) { nested = true; $('nest').setAttribute('aria-checked', true); makeShape(); headline(); partsRow(); save(); message = 'Nest is on: that part sits in the hollow of another.'; }
       draw();
