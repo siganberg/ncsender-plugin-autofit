@@ -1,7 +1,7 @@
 {
   "id": "com.ncsender.autofit",
   "name": "AutoFit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "2.0.88",
   "author": "ncSender",
   "description": "Fill your material with as many copies of a part as fit, and work around knots and other bad areas",
