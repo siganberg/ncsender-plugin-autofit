@@ -243,6 +243,8 @@
   #af-root .af-opt { display: flex; align-items: center; gap: 10px; }
   #af-root .af-opt > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
   #af-root .af-opt b { font-size: 14px; font-weight: 600; }
+  #af-root .af-opt[hidden] { display: none; }
+  #af-root .af-sub { padding-left: 14px; }
   #af-root .af-opt small { font-size: 12px; line-height: 1.35; color: var(--color-text-secondary); }
   #af-root .af-pbtns { display: flex; gap: 8px; }
   #af-root .af-pbtns .af-add { flex: 1; }
@@ -2538,9 +2540,9 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
      * not there before, as copies.
      */
     function mostParts(o, R, kept, live) {
-      var shape = o.shape, all = live.map(function (j) { return { type: j.type, qty: Infinity, canRotate: j.canRotate }; });
+      var shape = o.shape, all = live.map(function (j) { return { type: j.type, qty: Infinity, canRotate: j.canRotate, half: j.half }; });
       var key = [R.x0, R.y0, R.x1, R.y1, R.pts ? R.pts.map(function (p) { return p.x + ',' + p.y; }).join(';') : '',
-        (o.bad || []).map(function (b) { return b.x + ',' + b.y + ',' + b.r; }).join(';'), all.map(function (j) { return j.type + (j.canRotate ? 'r' : 'f'); }).join(','),
+        (o.bad || []).map(function (b) { return b.x + ',' + b.y + ',' + b.r; }).join(';'), all.map(function (j) { return j.type + (j.canRotate ? (j.half ? 'h' : 'r') : 'f'); }).join(','),
         kept.map(function (p) { return p.x + ',' + p.y + ',' + p.q + ',' + (p.a || 0) + ',' + (p.skip ? 1 : 0); }).join(';'), o.budget || 250].join('|');
       if (shape.most && shape.most.key === key) return shape.most.free;
       var free = arrangeJobs(o, all).filter(function (p) { return kept.indexOf(p) < 0; }).map(copyOf);
@@ -2594,7 +2596,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         // The others stay, so they move into the place of a part that is to go from the rest, when they fit there.
         staying.forEach(function (p) {
           var tp = p.q >> 2, vs = [p.q];
-          if (rot[tp] && !shape.roundOf[tp]) for (var r = 0; r < 4; r++) if (4 * tp + r !== p.q) vs.push(4 * tp + r);
+          if (rot[tp] && !shape.roundOf[tp]) for (var r = 0; r < 4; r += rot[tp]) if (4 * tp + r !== p.q) vs.push(4 * tp + r);
           for (var j = 0, tried = 0; j < rest.length && tried < 60; j++) {
             var q = rest[j], tq = q.q >> 2;
             if (q.out || !(left[tq] > 0)) continue;
@@ -2654,7 +2656,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
         var have = top.filter(typeOf(j.type)).length;
         if (have > room[i]) { drop[j.type] = have - room[i]; dropped += have - room[i]; }
       });
-      live.forEach(function (j) { rot[j.type] = j.canRotate; });
+      live.forEach(function (j) { rot[j.type] = j.canRotate ? (j.half ? 2 : 1) : 0; });
       top = cutBack(o, R, kept, top, drop, rot);
       var placed = kept.concat(top);
       // Room that came free may be enough for more of the parts on Fill.
@@ -2734,7 +2736,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       var types = group.map(function (j) { return j.type; }), all = [];
       group.forEach(function (j) {
         var base = 4 * j.type;
-        (!j.canRotate || shape.roundOf[j.type] ? [base] : [base, base + 1, base + 2, base + 3]).forEach(function (q) { all.push(q); });
+        (!j.canRotate || shape.roundOf[j.type] ? [base] : j.half ? [base, base + 2] : [base, base + 1, base + 2, base + 3]).forEach(function (q) { all.push(q); });
       });
       var seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
       // At least the first 24 tries, whatever the speed of the computer (within 1.5 seconds), so that the layout found
@@ -2803,7 +2805,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     /** The best layout of up to `limit` more parts of one type, round the ones already there. */
     function fillWith(o, R, shape, there, job, limit, area) {
       var base = 4 * job.type, round = shape.roundOf[job.type], canRotate = job.canRotate;
-      var qs = !canRotate || round ? [base] : [base, base + 1], cap = Math.min(MAX_PARTS, there.length + limit);
+      var qs = !canRotate || round || job.half ? [base] : [base, base + 1], cap = Math.min(MAX_PARTS, there.length + limit);
       var fresh = function () { var b = new Board(shape, R, 0, o.bad, there); b.cap = cap; return b; }, tries = [];
       qs.forEach(function (q) {
         [true, false].forEach(function (along) {
@@ -2835,7 +2837,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       top.sort(rank);
       var won = top[0];
       // Few large parts: worth trying many mixed-rotation layouts for one more.
-      var all4 = !canRotate || round ? [base] : [base, base + 1, base + 2, base + 3];
+      var all4 = !canRotate || round ? [base] : job.half ? [base, base + 2] : [base, base + 1, base + 2, base + 3];
       var most = Math.min(limit, Math.floor(R.area / area)), seed = 7, rnd = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
       var until = Date.now() + (o.budget || 250);
       var stale = 0;
@@ -2959,7 +2961,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     function arrangeAngles(o, max) {
       var jobs = o.jobs || [{ type: 0, qty: Infinity, canRotate: o.canRotate }], R = o.region || rect(o.X, o.Y), best = null;
       var base = arrange(o), quick = Math.min(o.budget || 250, 100);
-      if (jobs.length !== 1 || !jobs[0].canRotate || (o.keep && o.keep.length) || o.shape.roundOf[0]) return base;
+      if (jobs.length !== 1 || !jobs[0].canRotate || jobs[0].half || (o.keep && o.keep.length) || o.shape.roundOf[0]) return base;
       var used = function (list, sh) {
         var ex = R.x0, ey = R.y0;
         list.forEach(function (p) { ex = Math.max(ex, p.x + sh.h[sh.vq(p)][0]); ey = Math.max(ey, p.y + sh.h[sh.vq(p)][N / 4]); });
@@ -3398,7 +3400,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       sources.forEach(function (k, j) { at[k] = j; });
       out.push('(Layout: material ' + (m.kind === 'circle' ? 'circle ' + f7(m.d) : m.kind === 'free' && m.pts ? 'free' : 'rect ' + f7(m.x) + ' ' + f7(m.y)) + ')');
       if (m.kind === 'free' && m.pts) m.pts.forEach(function (p) { out.push('(Layout: corner ' + f7(p.x) + ' ' + f7(p.y) + ')'); });
-      out.push('(Layout: gap ' + f7(meta.gap) + ' edge ' + f7(meta.edge) + ' nest ' + (meta.nest ? 1 : 0) + ' laser ' + (laser ? 1 : 0) + (meta.rotate === false ? ' rotate 0' : '') + ')');
+      out.push('(Layout: gap ' + f7(meta.gap) + ' edge ' + f7(meta.edge) + ' nest ' + (meta.nest ? 1 : 0) + ' laser ' + (laser ? 1 : 0) + (meta.rotate === false ? ' rotate 0' : meta.grain ? ' grain 1' : '') + ')');
       sources.forEach(function (k, j) {
         var f = scales && scales[k] > 0 ? scales[k] : 1;
         out.push('(Layout: program ' + j + ' qty ' + ((meta.qty && meta.qty[k]) | 0) + ' fill ' + (meta.fill && meta.fill[k] ? 1 : 0) + (meta.fill && meta.fill[k] && meta.extra && meta.extra[k] ? ' fit ' + ((meta.fit && meta.fit[k]) | 0) + ' extra ' + (meta.extra[k] | 0) : '') + ' scale ' + parseFloat((f * 100).toFixed(2)) + ')');
@@ -3428,7 +3430,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
           else if (w[1] === 'free') lay.mat = { kind: 'free' };
           else bad = true;
         } else if (w[0] === 'corner' && good(n[0], n[1])) corners.push({ x: n[0], y: n[1] });
-        else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; lay.rotate = kv.rotate !== 0; }
+        else if (w[0] === 'gap' && good(kv.gap, kv.edge)) { lay.gap = kv.gap; lay.edge = kv.edge; lay.nest = kv.nest === 1; lay.laser = kv.laser === 1; lay.rotate = kv.rotate !== 0; lay.grain = kv.grain === 1; }
         else if (w[0] === 'program' && Number(w[1]) === lay.programs.length && good(kv.qty, kv.scale)) lay.programs.push((function () {
           var pr = { qty: Math.max(0, Math.round(kv.qty)), fill: kv.fill === 1, scale: kv.scale };
           // On Fill, more or fewer than the share: the share, and how many more (or fewer, below 0)
@@ -3590,7 +3592,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
   var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
   // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
-  var appLaser = false, laserSaved = false, nested = false, rotating = true, sizing = { on: false, axis: 'both' }, sizeRun = 0;
+  var appLaser = false, laserSaved = false, nested = false, rotating = true, grain = false, sizing = { on: false, axis: 'both' }, sizeRun = 0;
   // Auto-arrange. On: a count, a size or the material that changes lays the parts out again. Off: the layout stays as it is, and moving, turning or
   // omitting a part changes only that part. undoTo is the layout before the last time everything was laid out afresh; restored, a layout that was opened as it was left.
   // auto stays false: what was placed by hand (fixed) stays and the rest is laid out round it; Arrange again starts over.
@@ -3625,7 +3627,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   function jobs(maybe) {
     return items.map(function (it, t) {
-      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && (rotating || maybe) && !turnless(it) };
+      var j = { type: t, qty: it.fill ? Infinity : it.qty, canRotate: it.prog.canRotate && (rotating || maybe) && !turnless(it), half: grain };
       if (it.fill) {
         // Auto-arrange off: the parts are all kept, so a part with extra ones asked for (or one that was just changed by the + or -) is a count like any other,
         // the share and the extra ones, and the layout adds or takes away only the difference. Else the extra ones go on top of the share.
@@ -3922,7 +3924,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   /** Is there a layout worth looking for another of? One program, rotation allowed, laid out by AutoFit, nothing running. */
   function sugWanted() {
-    return !sug.off && !document.hidden && items.length === 1 && !(items[0].extra | 0) && items[0].prog.canRotate && !turnless(items[0]) && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
+    return !sug.off && !grain && !document.hidden && items.length === 1 && !(items[0].extra | 0) && items[0].prog.canRotate && !turnless(items[0]) && shape && !shape.isRound(0) && parts.length && !fitActive() && mat.kind !== 'free' &&
       !parts.some(function (p) { return p.fixed || p.skip; }) && !/running|tool|prob|homing|alarm|hold|jog/i.test(sender) && !drag;
   }
   function sugStop() { if (sug.worker) { try { sug.worker.postMessage({ cmd: 'stop' }); sug.worker.terminate(); } catch (e) {} sug.worker = null; } if (sug.url) { try { URL.revokeObjectURL(sug.url); } catch (e) {} sug.url = null; } }
@@ -4021,7 +4023,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   /** Lays everything out afresh. With rotation allowed and one program, a few extra base angles are tried too (a second or two). */
   function arrangeAgain() {
     opened = null; mind(); unpin(); sel = null;
-    if (!(rotating && items.length === 1 && items[0].prog.canRotate && !turnless(items[0]))) { arrange(); return; }
+    if (!(rotating && !grain && items.length === 1 && items[0].prog.canRotate && !turnless(items[0]))) { arrange(); return; }
     var run = ++layRun;
     progress(true, 'Trying a few angles…');
     setTimeout(function () {
@@ -4045,7 +4047,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     if (m.kind === 'rect') { mat.kind = 'rect'; mat.x = m.x; mat.y = m.y; }
     else if (m.kind === 'circle') { mat.kind = 'circle'; mat.d = m.d; }
     else { mat.kind = 'free'; mat.pts = m.pts; }
-    gap = lay.gap; edge = lay.edge; nested = true; laser = lay.laser; rotating = lay.rotate !== false;
+    gap = lay.gap; edge = lay.edge; nested = true; laser = lay.laser; rotating = lay.rotate !== false; grain = rotating && !!lay.grain;
     return true;
   }
   /** Every part is on the material, clear of the others and of the bad areas. */
@@ -4082,7 +4084,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
 
   function remember() {
-    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad, auto: auto, cfg: { mat: mat, gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating } };
+    window.__ncAutoFit = { source: origin, items: items, out: window.__ncAutoFit && window.__ncAutoFit.source === origin ? window.__ncAutoFit.out : null, parts: parts, bad: bad, auto: auto, cfg: { mat: mat, gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating, grain: grain } };
   }
 
   // ----------------------------------------------------------------- drawing
@@ -4196,7 +4198,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       else if (room[t] > 22) txt = '<text y="5" text-anchor="middle" font-size="13" font-weight="700">' + (several ? letter(t) : N.no[idx]) + '</text>';
       var one = '<g class="af-item af-k' + t % 8 + (p.skip ? ' af-off' : '') + (grouping ? (picks.indexOf(p) >= 0 ? ' af-pick' : '') : sel === p ? ' af-sel' : '') + (clash[idx] ? ' af-bad' : '') + '" data-p="' + idx + '" transform="' + partAt(p) + '">' +
         '<use href="#af-one' + t + '" transform="rotate(' + -turnOf(p) + ')"/>' + '<g transform="' + numberAt(items[t], p) + '">' + txt +
-        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g></g>' + (!grouping && sel === p && canTurn(p) ? turnKnob(p) : '') + '</g>';
+        '<g class="af-more" data-more="' + idx + '" role="button" aria-label="Part options"><circle class="af-hit" r="19"/><circle class="af-dot" r="13"/><text y="5" text-anchor="middle" font-size="16">\u22ef</text></g></g>' + (!grouping && sel === p && freeTurn(p) ? turnKnob(p) : '') + '</g>';
       // The selected part is drawn last, over the others, so its handle is never hidden under a part next to it.
       if (sel === p) onTop = one; else o += one;
     });
@@ -4335,10 +4337,12 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   // ------------------------------------------------------------ one part: omit it, or cut only it
 
   function canTurn(p) { return rotating && !p.skip && itemOf(p).prog.canRotate && !shape.isRound(p.q); }
+  /** Turned to any angle by hand: not with Keep grain, which only turns the part half way round. */
+  function freeTurn(p) { return !grain && canTurn(p); }
   /** A quarter turn. A part that is then in the way is moved to the nearest free spot (by its real outline when it is turned by hand); with none, the turn is not made. */
   function rotatePart(p, quiet) {
     var from = { x: p.x, y: p.y, q: p.q };
-    p.q = (p.q & ~3) | ((p.q + 1) & 3); p.fixed = true; undoTo = null;
+    p.q = (p.q & ~3) | ((p.q + (grain ? 2 : 1)) & 3); p.fixed = true; undoTo = null;
     settle(p, from);
     if (!quiet) draw();
   }
@@ -4386,7 +4390,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   function degAt(k) { var l = Math.sqrt(k.x2 * k.x2 + k.y2 * k.y2) || 1, out = k.flip ? -46 : 46; return { x: (k.x2 / l * out).toFixed(1), y: (k.y2 / l * out + 5).toFixed(1) }; }
   /** A part turned to an angle, in degrees anticlockwise: any number, taken round to 0 to 360 and to a tenth of a degree. It does not move. */
   function setTurn(p, deg) {
-    if (!p || !canTurn(p) || !isFinite(deg)) return;
+    if (!p || !freeTurn(p) || !isFinite(deg)) return;
     var th = (Math.round((((deg % 360) + 360) % 360) * 10) / 10) % 360, qd = Math.floor(th / 90), a = Math.round((th - 90 * qd) * 10) / 10;
     if (a >= 90) { a = 0; qd = (qd + 1) % 4; }
     p.q = (p.q & ~3) | qd;
@@ -4414,8 +4418,8 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   }
   /** The parts the Angle field is for: the picked ones that can be turned, or else the selected part. */
   function angleParts() {
-    if (pickMode || picks.length > 1) return group().filter(canTurn);
-    return parts.indexOf(sel) >= 0 && canTurn(sel) ? [sel] : [];
+    if (pickMode || picks.length > 1) return group().filter(freeTurn);
+    return parts.indexOf(sel) >= 0 && freeTurn(sel) ? [sel] : [];
   }
   /** Their angle, when they all have the same one, to a tenth of a degree; else NaN. */
   function angleOf(list) {
@@ -5458,18 +5462,19 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   /** The list, the material, the settings and the parts as they are now, to go back to. */
   function snapshot() {
     return { items: items, parts: parts.map(copyPart), bad: bad.map(function (b) { return { x: b.x, y: b.y, r: b.r }; }), mat: JSON.parse(JSON.stringify(mat)),
-      gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating, auto: auto, origin: origin };
+      gap: gap, edge: edge, nested: nested, laser: laser, rotating: rotating, grain: grain, auto: auto, origin: origin };
   }
   function putBack(s) {
-    items = s.items; bad = s.bad; mat = s.mat; gap = s.gap; edge = s.edge; nested = s.nested; laser = s.laser; rotating = s.rotating !== false; auto = s.auto; origin = s.origin;
+    items = s.items; bad = s.bad; mat = s.mat; gap = s.gap; edge = s.edge; nested = s.nested; laser = s.laser; rotating = s.rotating !== false; grain = !!s.grain; auto = s.auto; origin = s.origin;
     refit(); syncControls(); makeShape(); headline(); partsRow();
     parts = s.parts; keepLayout();
   }
   /** The material and the switches show what they are now (after a layout was opened, or put back). */
   function syncControls() {
     kinds(); $('gap').value = show(gap); $('edge').value = show(edge);
-    $('nest').setAttribute('aria-checked', nested); $('laser').setAttribute('aria-checked', laser); $('rotate').setAttribute('aria-checked', rotating); syncAuto();
+    $('nest').setAttribute('aria-checked', nested); $('laser').setAttribute('aria-checked', laser); $('rotate').setAttribute('aria-checked', rotating); syncGrain(); syncAuto();
   }
+  function syncGrain() { var g = $('grain'); if (g) { g.setAttribute('aria-checked', grain); g.closest('.af-opt').hidden = !rotating; } }
   /**
    * The layout in a program AutoFit made, as when AutoFit is opened on it: its programs (found in File Manager by the
    * paths in its header), their counts and sizes, the material, Gap, Edge, Nest, Laser mode, the bad areas, and every part
@@ -5580,6 +5585,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '</div></section>' +
       '<section class="af-grp"><h3>Options</h3>' +
       '<div class="af-opt"><div><b>Turn parts to fit</b><small>Off keeps every part the way it was drawn, for grain direction.</small></div><button type="button" class="af-switch" id="af-rotate" role="switch" aria-label="Turn parts to fit" title="Parts may be turned (quarter turns, and by hand) to fit more. Arrange again also tries a few other angles that lay the long straight sides of the part along X or Y. Off, every part is cut as the program has it."><i></i></button></div>' +
+      '<div class="af-opt af-sub" id="af-grainrow"><div><b>Keep grain direction</b><small>Only turn parts half way round (0 or 180 degrees).</small></div><button type="button" class="af-switch" id="af-grain" role="switch" aria-label="Keep grain direction" title="Parts are only turned half way round, never a quarter turn or to another angle, so the grain runs the same way in every part. The angle handle is off."><i></i></button></div>' +
       '<div class="af-opt"><div><b>Cut by tool</b><small>All parts with one bit before the next tool change.</small></div><button type="button" class="af-switch" id="af-sort" role="switch" aria-label="Cut by tool"><i></i></button></div>' +
       '</section></div>' +
       '<div class="af-left"><div class="af-bed" id="af-bed"><svg id="af-svg" role="img" aria-label="Material with the parts arranged on it"></svg><div id="af-dims"></div>' +
@@ -5673,14 +5679,20 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     $('laser').setAttribute('aria-checked', laser);
     $('laser').title = appLaser ? "ncSender's Laser Mode is on, so AutoFit starts in laser mode: the parts are placed with their outlines touching, so only Gap is left between them. Switch it off here to allow for the bit's width again, for this time only." : $('laser').title;
     $('nest').setAttribute('aria-checked', nested);
-    $('rotate').setAttribute('aria-checked', rotating);
+    $('rotate').setAttribute('aria-checked', rotating); syncGrain();
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
     tap($('sizeown'), function () { if (sizing.on) $('fitp').click(); });
     tap($('sizefit'), function () { if (!sizing.on) $('fitp').click(); });
     tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) { noFill(); partsRow(); relayout(); } else { sizeRun++; progress(false); message = ''; partsRow(); bar(); } });
     root.querySelectorAll('[data-axis]').forEach(function (b) { b.onclick = function () { sizing.axis = b.dataset.axis; kinds(); save(); relayout(); }; });
-    tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
+    tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); syncGrain(); headline(); partsRow(); relayout(); save(); });
+    tap($('grain'), function () {
+      grain = !grain; syncGrain();
+      // Parts already turned to a quarter turn or an angle go to the nearest half turn (0 or 180) and are laid out again.
+      if (grain) parts.forEach(function (p) { delete p.a; p.q = (p.q & ~3) | ((p.q & 3) >= 2 ? 2 : 0); p.fixed = false; });
+      headline(); partsRow(); relayout(); save();
+    });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });
     tap($('laser'), function () { laser = !laser; if (!appLaser) laserSaved = laser; $('laser').setAttribute('aria-checked', laser); refit(); makeShape(); headline(); partsRow(); relayout(); save(); });
     pointers();
@@ -5693,7 +5705,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, rotate: rotating, fitStock: sizing.on, fitAxis: sizing.axis, recentLayouts: recent, saveFolder: saveDir })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, rotate: rotating, grain: grain, fitStock: sizing.on, fitAxis: sizing.axis, recentLayouts: recent, saveFolder: saveDir })
     }).catch(function () {});
   }
 
@@ -5750,7 +5762,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     // The angle typed for the selected part, or for all the picked ones (each about its own middle): Enter or leaving the
     // field turns them there; the up and down keys a step at a time. The parts the field was opened on are the ones
     // turned, whatever is selected by the time the typing ends.
-    var ang = $('angle'), stepped = false, angFor = [], angParts = function () { return angFor.filter(function (p) { return parts.indexOf(p) >= 0 && canTurn(p); }); };
+    var ang = $('angle'), stepped = false, angFor = [], angParts = function () { return angFor.filter(function (p) { return parts.indexOf(p) >= 0 && freeTurn(p); }); };
     // Typed on the value by the handle: the field is there only while it is typed in.
     ang.addEventListener('blur', function () { if (angEditing) { angEditing = false; bar(true); } });
     ang.addEventListener('keydown', function (e) { if (angEditing && (e.key === 'Enter' || e.key === 'Escape')) setTimeout(function () { ang.blur(); }, 0); });
@@ -6093,7 +6105,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     var used = items.filter(function (it, t) { return placed(t) > 0; }), lead = (used[0] || items[0]).source;
     var name = lead.name.replace(/\.[^.]+$/, '') + (used.length > 1 ? '_plus' + (used.length - 1) : '') + '_autofit_' + n + '.nc';
     var code = AF.generate(items.map(function (it) { return it.prog; }), parts, items.map(function (it) { return it.source.file || it.source.name; }), safeZ, byTool, items.map(function (it) { return it.scale; }), laser,
-      { mat: mat, gap: gap, edge: edge, nest: nested, rotate: rotating, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
+      { mat: mat, gap: gap, edge: edge, nest: nested, rotate: rotating, grain: grain && rotating, bad: bad, qty: items.map(function (it) { return it.qty; }), fill: items.map(function (it) { return it.fill; }),
         extra: items.map(function (it) { return it.fill ? it.extra | 0 : 0; }), fit: items.map(function (it, t) { return it.fill && it.extra ? fitOf(it, t) : 0; }) });
     return { name: name, code: code, lead: lead };
   }
@@ -6222,6 +6234,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser; // ncSender's own Laser Mode says it; there is no switch here
     nested = true; // always: a plain layout is used whenever it holds as many parts
     rotating = !(savedConfig && savedConfig.rotate === false);
+    grain = rotating && !!(savedConfig && savedConfig.grain);
     sizing = { on: !!(savedConfig && savedConfig.fitStock), axis: savedConfig && /^(x|y|both)$/.test(savedConfig.fitAxis) ? savedConfig.fitAxis : 'both' };
     toolList = tools;
     var job = all[0].jobLoaded;
@@ -6238,7 +6251,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       var resume = function () {
         var c = last.cfg;
         items = last.items; origin = last.source; parts = last.parts; bad = last.bad;
-        if (c) { mat = c.mat; gap = c.gap; edge = c.edge; nested = true; laser = c.laser; rotating = c.rotating !== false; }
+        if (c) { mat = c.mat; gap = c.gap; edge = c.edge; nested = true; laser = c.laser; rotating = c.rotating !== false; grain = !!c.grain; }
         // Every part held in place is what an earlier version did to a whole layout, not the operator part by part.
         if (parts.length > 1 && parts.every(function (p) { return p.fixed; })) parts.forEach(function (p) { p.fixed = false; });
         auto = false; restored = true; refit();

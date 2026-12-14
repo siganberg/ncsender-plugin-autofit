@@ -1770,3 +1770,21 @@ test('quarterSymmetric judges the hull: a disc and a square are, a rectangle and
   assert.equal(AF.quarterSymmetric(sq), true);
   assert.equal(AF.quarterSymmetric(re), false);
 });
+
+test('Keep grain: with half turns only, every part is turned 0 or 180 degrees, never a quarter turn', () => {
+  const re = AF.readProgram('G21 G90\nG0 X0 Y0\nG1 Z-1 F100\nG1 X100 F500\nG1 Y60\nG1 X0\nG1 Y0\n', () => 0, 1);
+  const lay = (half, extra = {}) => AF.arrange(Object.assign({ shape: new AF.Shape(re.h, 1, 0), X: 140, Y: 115, bad: [], keep: [], jobs: [{ type: 0, qty: Infinity, canRotate: true, half }] }, extra));
+  const free = lay(false), kept = lay(true);
+  // 106 x 66 mm on 140 x 115: turned a quarter two fit side by side, kept on the grain only one
+  assert.ok(free.length > kept.length, free.length + ' vs ' + kept.length);
+  assert.ok(kept.length >= 1);
+  assert.ok(kept.every(p => (p.q & 3) % 2 === 0 && !p.a), JSON.stringify(kept.map(p => p.q)));
+  // a count that does not need turning, laid out afterwards with part sizes cut back, stays on the grain too
+  const counted = AF.arrange({ shape: new AF.Shape(re.h, 1, 0), X: 300, Y: 300, bad: [], keep: [], jobs: [{ type: 0, qty: 2, canRotate: true, half: true }] });
+  assert.ok(counted.every(p => (p.q & 3) % 2 === 0 && !p.a));
+  // and the layout is written with the grain flag and read back with it
+  const meta = { mat: { kind: 'rect', x: 300, y: 300 }, gap: 1, edge: 0, nest: true, rotate: true, bad: [], qty: [1], fill: [false] };
+  const out = g => AF.readLayout(AF.generate([re], [{ x: 60, y: 40, q: 0, skip: false }], ['a'], -5, true, undefined, false, Object.assign({}, meta, g)));
+  assert.equal(out({ grain: true }).grain, true);
+  assert.equal(out({}).grain, false);
+});
