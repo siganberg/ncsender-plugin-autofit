@@ -33,6 +33,8 @@
   }
   #af-root .af-head { border-bottom: 1px solid var(--af-line); }
   #af-root .af-foot { border-top: 1px solid var(--af-line); position: relative; z-index: 4; background: var(--color-surface); }
+  #af-root .af-goes { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+  #af-root .af-goes .af-switch { font-size: 13px; color: var(--color-text-secondary); min-height: 36px; }
   #af-root h2 { font-size: 18px; font-weight: 700; }
   #af-root .af-head p { color: var(--color-text-secondary); font-size: 14px; overflow-wrap: anywhere; }
   #af-root .af-head > div:first-child { flex: 1 1 260px; }
@@ -3590,7 +3592,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
   // How far the drawing is zoomed in (1 shows all the material) and moved, in pixels on top of the fitted view.
   var zoom = { s: 1, tx: 0, ty: 0 }, ZOOM_MAX = 40;
   // ncSender's own Laser Mode, and the laser switch as it was left in AutoFit.
-  var appLaser = false, laserSaved = false, nested = false, rotating = true, sizing = { on: false, axis: 'both' }, sizeRun = 0;
+  var appLaser = false, laserSaved = false, nested = false, rotating = true, saveFiles = false, sizing = { on: false, axis: 'both' }, sizeRun = 0;
   // Auto-arrange. On: a count, a size or the material that changes lays the parts out again. Off: the layout stays as it is, and moving, turning or
   // omitting a part changes only that part. undoTo is the layout before the last time everything was laid out afresh; restored, a layout that was opened as it was left.
   // auto stays false: what was placed by hand (fixed) stays and the rest is laid out round it; Arrange again starts over.
@@ -5594,7 +5596,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
       '<div class="af-do"><button type="button" id="af-move">Move spindle here</button><button type="button" id="af-mark"></button></div></div></div>' +
       '<div class="af-foot"><button type="button" id="af-close">Close</button>' +
       '<span style="display:none"><button type="button" id="af-fopen" title="Open a layout saved with Save: its programs, material, settings and every part come back as they were.">Open…</button><button type="button" id="af-fsave" title="Save the layout in File Manager, under a name and in a folder you choose, to open again later with Open. It is the program Generate makes, ready to cut.">Save…</button><button type="button" class="af-switch" id="af-auto" role="switch" title="On: the parts are laid out again whenever a count, a size or the material changes. Off: they stay exactly where they are, and moving, turning or omitting a part changes only that part. Arrange again lays them all out afresh. It goes off when the program is made, so AutoFit opens with the layout that was cut.">Auto-arrange<i></i></button><button type="button" class="af-switch" id="af-laser" role="switch" aria-label="Laser mode" title="For a laser, or any cutter with no width to speak of. The parts are placed with their outlines touching, so only Gap is left between them. No bit width is added.">Laser mode<i></i></button><button type="button" class="af-switch" id="af-nest" role="switch" aria-label="Nest outlines" title="Nest: a part with a hollow (an L, a C, notches) is laid with another part in its hollow, as in the picture, so more fit. Works with a bit and with a laser. Parts with no hollow worth using (a rectangle, a circle, a disc with a bumpy edge) are laid out by their outlines, which is much quicker, and are not changed."><svg class="af-nestpic" viewBox="0 0 34 22" width="34" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g class="af-np-g"><path d="M19 2.5H7a4.5 4.5 0 0 0-4.5 4.5v8A4.5 4.5 0 0 0 7 19.5h12"/><path class="af-np-in" d="M19 7H9.5A2 2 0 0 0 7.5 9v4a2 2 0 0 0 2 2H19"/></g></svg>Nest<i></i></button><button type="button" class="af-switch" id="af-fitp" role="switch"></button></span>' +
-      '<button type="button" id="af-go"></button></div>' +
+      '<span class="af-goes"><button type="button" class="af-switch" id="af-savefiles" role="switch" title="Also save each generated program to File Manager, in the AutoFit folder, so it can be loaded again later. A name already taken gets (2), (3) and so on.">Save to File Manager<i></i></button><button type="button" id="af-go"></button></span></div>' +
       '<div class="af-pick" id="af-pick" hidden><div class="af-pickbox" role="dialog" aria-label="Add parts">' +
       '<div class="af-pickhead"><h2 id="af-picktitle">Add parts</h2><button type="button" id="af-pickdone">Done</button></div>' +
       '<div class="af-picktools"><button type="button" id="af-upload" title="Bring in programs from the computer you are using. They are saved in File Manager, in the folder chosen below, and added.">Upload</button>' +
@@ -5674,12 +5676,14 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     $('laser').title = appLaser ? "ncSender's Laser Mode is on, so AutoFit starts in laser mode: the parts are placed with their outlines touching, so only Gap is left between them. Switch it off here to allow for the bit's width again, for this time only." : $('laser').title;
     $('nest').setAttribute('aria-checked', nested);
     $('rotate').setAttribute('aria-checked', rotating);
+    $('savefiles').setAttribute('aria-checked', saveFiles);
     syncAuto();
     tap($('auto'), function () { setAuto(!auto); });
     tap($('sizeown'), function () { if (sizing.on) $('fitp').click(); });
     tap($('sizefit'), function () { if (!sizing.on) $('fitp').click(); });
     tap($('fitp'), function () { sizing.on = !sizing.on; kinds(); save(); if (sizing.on) { noFill(); partsRow(); relayout(); } else { sizeRun++; progress(false); message = ''; partsRow(); bar(); } });
     root.querySelectorAll('[data-axis]').forEach(function (b) { b.onclick = function () { sizing.axis = b.dataset.axis; kinds(); save(); relayout(); }; });
+    tap($('savefiles'), function () { saveFiles = !saveFiles; $('savefiles').setAttribute('aria-checked', saveFiles); save(); });
     tap($('rotate'), function () { rotating = !rotating; $('rotate').setAttribute('aria-checked', rotating); headline(); partsRow(); relayout(); save(); });
     tap($('nest'), function () { nested = !nested; $('nest').setAttribute('aria-checked', nested); makeShape(); headline(); partsRow(); relayout(); save(); });
     tap($('laser'), function () { laser = !laser; if (!appLaser) laserSaved = laser; $('laser').setAttribute('aria-checked', laser); refit(); makeShape(); headline(); partsRow(); relayout(); save(); });
@@ -5693,7 +5697,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 
   function save() {
     fetch(BASE + '/api/plugins/' + PLUGIN + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, rotate: rotating, fitStock: sizing.on, fitAxis: sizing.axis, recentLayouts: recent, saveFolder: saveDir })
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ material: mat, gap: gap, edge: edge, sortByTool: byTool, laser: laserSaved, nest: nested, rotate: rotating, saveFiles: saveFiles, fitStock: sizing.on, fitAxis: sizing.axis, recentLayouts: recent, saveFolder: saveDir })
     }).catch(function () {});
   }
 
@@ -6072,16 +6076,33 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     busy = true; $('go').disabled = true;
     // Loaded under the name it was saved as, when it is still the same; else under the name AutoFit gives it.
     var made = program(), out = savedAs && savedAs.code === made.code ? base(savedAs.path) : made.name;
-    fetch(BASE + '/api/gcode-files/load-temp', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: made.code, filename: out, sourceFile: made.lead.file })
+    // With Save to File Manager on, the program is kept there first; if that fails nothing is loaded, so it is not silently lost.
+    (saveFiles ? keepCopy(made) : Promise.resolve()).then(function () {
+      return fetch(BASE + '/api/gcode-files/load-temp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: made.code, filename: out, sourceFile: made.lead.file })
+      });
     }).then(function (r) {
       if (!r.ok) throw new Error();
       // What was made stays as it is: AutoFit opens again with this layout, and nothing moves until it is asked to.
       auto = false; syncAuto();
       remember(); window.__ncAutoFit.out = out;
       closeDialog();
-    }).catch(function () { busy = false; $('go').disabled = false; say('The program could not be loaded. Try again.'); });
+    }).catch(function (e) { busy = false; $('go').disabled = false; say(e && e.keep ? 'The program could not be saved to File Manager. Try again, or switch Save to File Manager off.' : 'The program could not be loaded. Try again.'); });
+  }
+  /** Saves the program in File Manager > AutoFit under its own name, or name (2), (3)... when that is taken. */
+  function keepCopy(made) {
+    var dot = made.name.lastIndexOf('.'), stem = dot > 0 ? made.name.slice(0, dot) : made.name, ext = dot > 0 ? made.name.slice(dot) : '';
+    var fail = function () { var e = new Error('keep'); e.keep = true; throw e; };
+    var tryName = function (n) {
+      var path = 'AutoFit/' + (n < 2 ? made.name : stem + ' (' + n + ')' + ext);
+      return fetch(BASE + '/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (r) {
+        if (r.status !== 404) { if (!r.ok || n > 999) fail(); return tryName(n < 2 ? 2 : n + 1); }
+        return fetch(BASE + '/api/gcode-files/file/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: path, content: made.code }) })
+          .then(function (w) { if (!w.ok) fail(); });
+      });
+    };
+    return tryName(1).catch(function (e) { if (e && e.keep) throw e; fail(); });
   }
 
   /**
@@ -6222,6 +6243,7 @@ if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
     appLaser = settings.laserMode === true; laserSaved = !!(savedConfig && savedConfig.laser); laser = appLaser; // ncSender's own Laser Mode says it; there is no switch here
     nested = true; // always: a plain layout is used whenever it holds as many parts
     rotating = !(savedConfig && savedConfig.rotate === false);
+    saveFiles = !!(savedConfig && savedConfig.saveFiles);
     sizing = { on: !!(savedConfig && savedConfig.fitStock), axis: savedConfig && /^(x|y|both)$/.test(savedConfig.fitAxis) ? savedConfig.fitAxis : 'both' };
     toolList = tools;
     var job = all[0].jobLoaded;
